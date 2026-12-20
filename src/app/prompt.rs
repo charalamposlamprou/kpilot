@@ -216,7 +216,8 @@ impl Prompt {
 
     /// What enter runs: the highlighted suggestion, else the input. A
     /// prefix of a name stands for the best match (`:dep⏎` opens
-    /// deployments) unless it already is a known name.
+    /// deployments), and anything else for the only match listed
+    /// (`:crontb⏎` opens crontabs), unless it already is a known name.
     pub fn resolved(&self, registry: &Registry) -> String {
         if let Some(s) = self.pick.and_then(|i| self.suggestions.get(i)) {
             return format!("{}{}", &self.input[..self.token_start], s.name);
@@ -231,7 +232,8 @@ impl Prompt {
         match self.suggestions.first() {
             Some(s)
                 if !self.input.is_empty()
-                    && (s.name.to_lowercase().starts_with(&lower)
+                    && (self.suggestions.len() == 1
+                        || s.name.to_lowercase().starts_with(&lower)
                         || (s.tag == Tag::Kind
                             && s.hint.split(", ").any(|h| h.to_lowercase().starts_with(&lower)))) =>
             {
@@ -520,6 +522,30 @@ mod tests {
         assert_eq!(p.resolved(&r), "services", "a prefix of a short name");
         let (p, r) = typed("dep");
         assert_eq!(p.resolved(&r), "deployments", "a bare prefix still opens its best match");
+    }
+
+    #[test]
+    fn enter_runs_the_only_suggestion_though_it_is_not_a_prefix() {
+        // `crontb` lists crontabs alone (its letters in order): enter opens it.
+        let mut kinds = Registry::builtin().kinds().to_vec();
+        let mut k = kinds[0].clone();
+        (k.group, k.kind, k.plural, k.singular, k.short_names) =
+            ("stable.example.com".into(), "CronTab".into(), "crontabs".into(), "crontab".into(), vec!["ct".into()]);
+        kinds.push(k);
+        let r = Registry::new(kinds);
+        let mut p = Prompt::new(&r, &[]);
+        for c in "crontb".chars() {
+            p.push(c, &r);
+        }
+        assert_eq!(names(&p), ["crontabs"]);
+        assert_eq!(p.resolved(&r), "crontabs");
+        let (p, r) = typed("deplymnts");
+        assert_eq!(names(&p), ["deployments"]);
+        assert_eq!(p.resolved(&r), "deployments");
+        // Several scattered matches: nothing to pick, it runs as typed.
+        let (p, r) = typed("set");
+        assert!(p.suggestions.len() > 1 && !p.suggestions[0].name.starts_with("set"), "{:?}", names(&p));
+        assert_eq!(p.resolved(&r), "set");
     }
 
     #[test]
