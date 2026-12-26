@@ -3,10 +3,11 @@ source: src/ui/tests.rs
 expression: out
 ---
 " kpilot   dev  ns shop  dev · dev                                                      ✗ unreachable"
-"╭ pods(shop)[2] ⟳ reconnecting 12s ────────────────────────────────────────────────────────────────╮"
-"│NAME↑       READY    STATUS       RESTARTS  IP          NODE      AGE                             │"
-"▌api-7f9c    1/1      Running             1  10.0.0.1    node-a    3d                              │"
-"│web-1       1/1      Running             0  10.0.0.0    node-a    45s                             │"
+"╭ pods(shop)[2] ⟳ reconnecting 12s ──────────────────────────────────────────────────────── 1 of 2 ╮"
+"│ NAME↑       READY      STATUS       RESTARTS  IP          NODE      AGE                          │"
+"│──────────────────────────────────────────────────────────────────────────────────────────────────│"
+"│▍api-7f9c    1/1      ● Running             1  10.0.0.1    node-a    3d                           │"
+"│ web-1       1/1      ● Running             0  10.0.0.0    node-a    45s                          │"
 "│                                                                                                  │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " pods(shop)                                         <0> all  <1> shop  <2> default  <3> kube-system "

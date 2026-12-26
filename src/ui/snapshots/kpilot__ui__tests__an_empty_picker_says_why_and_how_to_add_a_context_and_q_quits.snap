@@ -4,9 +4,10 @@ expression: screen
 ---
 " kpilot   —  ns default                                                                                     ○ no context"
 "╭ contexts[0] ─────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
-"│   CONTEXT↑                                                                                                           │"
-"│   the kubeconfig has no contexts, and no cluster has a user of the same name                                         │"
-"│   add one with: kubectl config set-context NAME --cluster CLUSTER --user USER                                        │"
+"│    CONTEXT↑                                                                                                          │"
+"│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│"
+"│    the kubeconfig has no contexts, and no cluster has a user of the same name                                        │"
+"│    add one with: kubectl config set-context NAME --cluster CLUSTER --user USER                                       │"
 "│                                                                                                                      │"
 "│                                                                                                                      │"
 "│                                                                                                                      │"

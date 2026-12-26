@@ -4,7 +4,8 @@ expression: render(&mut app)
 ---
 " kpilot   dev  ns default  dev · dev                                         ✗ unreachable  READONLY"
 "╭ pods(default)[…] ────────────────────────────────────────────────────────────────────────────────╮"
-"│NAME↑   READY    STATUS      RESTARTS  IP    NODE    AGE                                          │"
+"│ NAME↑   READY      STATUS      RESTARTS  IP    NODE    AGE                                       │"
+"│──────────────────────────────────────────────────────────────────────────────────────────────────│"
 "│                                                                                                  │"
 "│                                         loading pods… 0s                                         │"
 "│                                                                                                  │"

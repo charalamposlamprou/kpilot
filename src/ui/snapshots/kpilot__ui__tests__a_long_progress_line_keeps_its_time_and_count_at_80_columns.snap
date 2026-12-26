@@ -4,7 +4,8 @@ expression: out
 ---
 " kpilot   dev  ns shop  dev · dev                                   ○ connecting"
 "╭ pods(shop)[…] ───────────────────────────────────────────────────────────────╮"
-"│NAME↑   READY    STATUS      RESTARTS  IP    NODE    AGE                      │"
+"│ NAME↑   READY      STATUS      RESTARTS  IP    NODE    AGE                   │"
+"│──────────────────────────────────────────────────────────────────────────────│"
 "│                                                                              │"
 "│                               loading pods… 0s                               │"
 "│                                                                              │"

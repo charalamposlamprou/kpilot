@@ -1,11 +1,12 @@
 ---
 source: src/ui/tests.rs
-expression: "render_at(&mut app, 160, 8)"
+expression: "render_at(&mut app, 160, 9)"
 ---
 " kpilot   dev  ns all  dev · dev                                                                                                                          ● live"
-"╭ shop[2] ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
-"│KIND       NAMESPACE    NAME           SYNC      HEALTH       MESSAGE                                                                                         │"
-"▌Rollout    shop         canary-demo    Synced    Suspended    CanaryPauseStep                                                                                 │"
+"╭ shop[2] ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 1 of 2 ╮"
+"│ KIND       NAMESPACE    NAME           SYNC      HEALTH       MESSAGE                                                                                        │"
+"│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│"
+"│▍Rollout    shop         canary-demo    Synced    Suspended    CanaryPauseStep                                                                                │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " applications(all) › shop                                                                                                                                       "
 "  enter  open   /  filter   ^z  faults │  X  explain   y  yaml   D  drift     x  xray │  p  promote         a  abort │  ?  all keys                             "

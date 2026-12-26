@@ -8,7 +8,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph, Widget, Wrap};
+use ratatui::widgets::{Block, Paragraph, Widget, Wrap};
 use unicode_width::UnicodeWidthStr;
 
 use super::theme;
@@ -38,6 +38,32 @@ const FORWARDED: &str = " ⇄";
 /// …and when one of those forwards fails: the `!` says so without colour.
 const FORWARD_FAILING: &str = " ⇄!";
 
+/// The column whose cells lead with a health glyph, and the cells that take.
+const STATUS: &str = "STATUS";
+const GLYPH: u16 = 2;
+
+/// Whether this table's STATUS column leads with the row's health: only a
+/// resource table's does.
+fn status_glyphs(view: &TableView) -> bool {
+    view.mode == TableMode::Resource && view.model.column(STATUS).is_some()
+}
+
+/// The right of the title: where the cursor is, and how many rows fail.
+/// Nothing while loading or with no rows.
+fn table_status(view: &TableView) -> Option<Line<'static>> {
+    let model = &view.model;
+    if !model.loaded() || model.is_empty() {
+        return None;
+    }
+    let failing = model.rows().iter().filter(|r| r.health == Health::Error).count();
+    let mut spans = vec![Span::styled(format!(" {} of {}", model.cursor() + 1, model.len()), theme::count())];
+    if failing > 0 {
+        spans.push(Span::styled(format!(" · {failing} failing"), theme::error()));
+    }
+    spans.push(Span::raw(" "));
+    Some(Line::from(spans))
+}
+
 /// (header, width, kind, sort key, cell index or None for NAMESPACE/NAME, optional)
 type Col<'a> = (&'a str, u16, ColKind, SortKey, Option<usize>, bool);
 
@@ -55,8 +81,8 @@ pub fn draw(
     forwards: &[ForwardInfo],
     scoped: Option<&str>,
 ) -> usize {
-    // Rows below the border and the header line.
-    let height = area.height.saturating_sub(3) as usize;
+    // Rows below the border, the header line and its rule.
+    let height = area.height.saturating_sub(4) as usize;
     let offset = view.model.scroll(height);
     let model = &view.model;
     let narrowed = model.filter().is_some() || model.faults_only();
@@ -80,7 +106,10 @@ pub fn draw(
     // workload or release runs, the same way.
     let history = view.mode.is_history();
     let lead = if picker || namespaces || history { LEAD } else { 0 };
-    let body = Rect { x: inner.x + gutter + lead, width: inner.width.saturating_sub(gutter + lead), ..inner };
+    // Every row's first column is the cursor bar's.
+    let bar = 1;
+    let body =
+        Rect { x: inner.x + bar + gutter + lead, width: inner.width.saturating_sub(bar + gutter + lead), ..inner };
 
     let show_ns = view.shows_namespace();
     let sort = model.sort();
@@ -152,13 +181,13 @@ pub fn draw(
     if let WatchHealth::Reconnecting { since, .. } = &view.health {
         title.push(Span::styled(format!("⟳ reconnecting {} ", age::format(*since, now, &mut age_buf)), theme::warn()));
     }
-    let title = Line::from(title);
-    let block = Block::bordered().border_type(BorderType::Rounded).border_style(theme::border()).title(title);
+    let block = super::frame::main_block(Line::from(title), table_status(view));
     block.render(area, buf);
     if inner.height == 0 || inner.width == 0 {
         return 0;
     }
     // Header.
+    let glyphs = status_glyphs(view);
     let mut x = body.x;
     for (name, w, kind, key, _, _) in &layout {
         if *w == 0 {
@@ -171,58 +200,65 @@ pub fn draw(
         let arrow = if sort.key == *key { if sort.desc { "↓" } else { "↑" } } else { "" };
         let (style, arrow_style) = (theme::header(), theme::sort_arrow());
         let label_w = name.len() as u16 + arrow.chars().count() as u16;
-        let start = if kind.right() { x + w.saturating_sub(label_w) } else { x };
+        // STATUS's text starts after its glyph, and so does its header.
+        let off = if glyphs && *name == STATUS { GLYPH } else { 0 };
+        let start = if kind.right() { x + w.saturating_sub(label_w) } else { x + off };
         // A cut column's header is cut the same way.
-        let label: std::borrow::Cow<str> = if cut.contains(name) && name.chars().count() > w as usize && w > 1 {
-            format!("{}…", name.chars().take(w as usize - 1).collect::<String>()).into()
+        let room = w.saturating_sub(off);
+        let label: std::borrow::Cow<str> = if cut.contains(name) && name.chars().count() > room as usize && room > 1 {
+            format!("{}…", name.chars().take(room as usize - 1).collect::<String>()).into()
         } else {
             (*name).into()
         };
-        let (end, _) = buf.set_stringn(start, body.y, label, w as usize, style);
+        let (end, _) = buf.set_stringn(start, body.y, label, room as usize, style);
         buf.set_stringn(end, body.y, arrow, (x + w).saturating_sub(end) as usize, arrow_style);
         x += w + GAP;
     }
 
+    // The rule under the header.
+    if inner.height > 1 {
+        buf.set_string(inner.x, body.y + 1, "─".repeat(inner.width as usize), theme::border());
+    }
     let cursor = model.cursor();
     if let WatchHealth::Forbidden { message } = &view.health {
         // Nothing to show, and nothing to retry about: say what was refused.
-        if body.height > 1 {
+        if body.height > 2 {
             let refused = format!("no access: list {}", where_(view, "all namespaces"));
-            buf.set_stringn(body.x, body.y + 1, refused, body.width as usize, theme::error());
+            buf.set_stringn(body.x, body.y + 2, refused, body.width as usize, theme::error());
         }
         // The server's reason, wrapped over the rows left: its end (the
         // namespace, the API group) is what says what to ask for.
-        if body.height > 2 && !message.trim().is_empty() {
+        if body.height > 3 && !message.trim().is_empty() {
             let dim = theme::label().add_modifier(Modifier::DIM);
-            let rest = Rect { y: body.y + 2, height: body.height - 2, ..body };
+            let rest = Rect { y: body.y + 3, height: body.height - 3, ..body };
             Paragraph::new(message.trim()).style(dim).wrap(Wrap { trim: true }).render(rest, buf);
         }
         return height;
     }
     if let (WatchHealth::Reconnecting { error, .. }, true) = (&view.health, model.is_empty()) {
-        if body.height > 1 {
-            buf.set_stringn(body.x, body.y + 1, error, body.width as usize, theme::error());
+        if body.height > 2 {
+            buf.set_stringn(body.x, body.y + 2, error, body.width as usize, theme::error());
         }
-    } else if !model.loaded() && body.height > 1 {
+    } else if !model.loaded() && body.height > 2 {
         let secs = match (clock, view.opened) {
             (Some(now), Some(opened)) => now.saturating_duration_since(opened).as_secs(),
             _ => 0,
         };
         let text = format!("loading {}… {secs}s", plural(view));
-        let rows = body.height - 1;
+        let rows = body.height - 2;
         let w = (text.chars().count() as u16).min(body.width);
         let x = body.x + (body.width - w) / 2;
-        let y = body.y + 1 + (rows - 1) / 2;
+        let y = body.y + 2 + (rows - 1) / 2;
         buf.set_stringn(x, y, text, w as usize, theme::label().add_modifier(Modifier::DIM));
-    } else if picker && model.is_empty() && model.filter().is_none() && body.height > 1 {
+    } else if picker && model.is_empty() && model.filter().is_none() && body.height > 2 {
         // Nothing to pick from: why, and how to add a context.
         let why = view.note.as_deref().unwrap_or("no contexts");
-        buf.set_stringn(body.x, body.y + 1, why, body.width as usize, theme::warn());
-        if body.height > 2 {
+        buf.set_stringn(body.x, body.y + 2, why, body.width as usize, theme::warn());
+        if body.height > 3 {
             let how = format!("add one with: {}", crate::cluster::kube::ADD_CONTEXT);
-            buf.set_stringn(body.x, body.y + 2, how, body.width as usize, theme::label().add_modifier(Modifier::DIM));
+            buf.set_stringn(body.x, body.y + 3, how, body.width as usize, theme::label().add_modifier(Modifier::DIM));
         }
-    } else if model.loaded() && model.is_empty() && body.height > 1 {
+    } else if model.loaded() && model.is_empty() && body.height > 2 {
         let what = match (model.filter().is_some() || view.label_filter.is_some(), model.faults_only()) {
             (true, _) => "nothing matches the filter".to_owned(),
             (false, true) => "no faults".to_owned(),
@@ -235,11 +271,11 @@ pub fn draw(
                 None => format!("no {}", where_(view, "any namespace")),
             },
         };
-        buf.set_stringn(body.x, body.y + 1, what, body.width as usize, theme::label());
+        buf.set_stringn(body.x, body.y + 2, what, body.width as usize, theme::label());
     }
     for (line, pos) in (offset..model.len().min(offset + height)).enumerate() {
         let Some(row) = model.row(pos) else { break };
-        let y = body.y + 1 + line as u16;
+        let y = body.y + 2 + line as u16;
         let selected = pos == cursor;
         // The cursor row keeps its health colour, on a tint.
         // A restart in the last RECENT_RESTART warns, though the row is
@@ -259,18 +295,17 @@ pub fn draw(
         let dim = |s: ratatui::style::Style| if reconnecting { s.add_modifier(Modifier::DIM) } else { s };
         if selected {
             buf.set_style(Rect::new(inner.x, y, inner.width, 1), style);
-            // The bar takes the left border's place on the cursor row, so
-            // it costs no column; a mark keeps its own gutter next to it.
-            buf.set_string(area.x, y, "▌", dim(theme::cursor_bar()));
+            // The cursor row's bar, in the column every row keeps for it.
+            buf.set_string(inner.x, y, "▍", dim(theme::focus()));
         }
         if model.is_marked(row) {
             let mark = if selected { dim(theme::cursor_tint(theme::marker())) } else { theme::marker() };
-            buf.set_string(inner.x, y, "●", mark);
+            buf.set_string(inner.x + bar, y, "●", mark);
         }
         // The current context (picker), namespace or deploy: marked in the lead, and bold. A
         // history's is `◆`, so it never reads as a mark (`●`, in the gutter).
         if ((picker || history) && row.current) || (namespaces && scoped == Some(row.name.as_str())) {
-            if inner.width > gutter + 1 {
+            if inner.width > bar + gutter + 1 {
                 let mark = if selected { dim(theme::cursor_tint(theme::marker())) } else { theme::marker() };
                 buf.set_string(body.x - LEAD + 1, y, if history { "◆" } else { "●" }, mark);
             }
@@ -340,7 +375,14 @@ pub fn draw(
                 }
                 Some(c) => row.cells.get(*c).map_or("", String::as_str),
             };
-            let start = if kind.right() { x + w.saturating_sub(text.chars().count() as u16) } else { x };
+            // A resource's STATUS leads with its health glyph.
+            let glyph = glyphs && *name == STATUS;
+            let off = if glyph { GLYPH } else { 0 };
+            if glyph && w >= GLYPH {
+                let (g, gs) = theme::health(row.health);
+                buf.set_string(x, y, g.to_string(), style.patch(gs));
+            }
+            let start = if kind.right() { x + w.saturating_sub(text.chars().count() as u16) } else { x + off.min(w) };
             let style = if i == flash_col { name_style } else { style };
             if picker {
                 // A pair's marker is a note, not data: dim, like FULL NAME.
@@ -407,8 +449,11 @@ fn fit_columns<'a>(
     let cols = &model.columns.columns;
     let widths = model.widths();
     let mut layout: Vec<Col> = Vec::with_capacity(cols.len() + 2);
+    // STATUS keeps room for its glyph.
+    let glyph_room = |name: &str| if *mode == TableMode::Resource && name == STATUS { GLYPH } else { 0 };
+    let extra = |c: &columns::Column| glyph_room(&c.name);
     let col = |i: usize, c: &'a columns::Column| {
-        (c.name.as_str(), widths[i + 2] as u16, c.kind, SortKey::Column(i), Some(i), c.optional)
+        (c.name.as_str(), widths[i + 2] as u16 + extra(c), c.kind, SortKey::Column(i), Some(i), c.optional)
     };
     // An app's resources are of any kind: KIND leads, pinned with NAME.
     let lead = usize::from(matches!(mode, TableMode::AppResources { .. }) && !cols.is_empty());
@@ -452,7 +497,7 @@ fn fit_columns<'a>(
                 .enumerate()
                 .filter(|(i, c)| match *i {
                     i if i == name_col => c.1 > name_floor,
-                    _ => fit && c.1 > 0 && c.2 == ColKind::Text && c.1 > c.0.len() as u16 + 1,
+                    _ => fit && c.1 > 0 && c.2 == ColKind::Text && c.1 > c.0.len() as u16 + 1 + glyph_room(c.0),
                 })
                 .max_by_key(|(_, c)| c.1)
                 .map(|(i, _)| i);

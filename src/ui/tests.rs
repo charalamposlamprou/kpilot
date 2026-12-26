@@ -20,7 +20,7 @@ fn render_at(app: &mut App, width: u16, height: u16) -> String {
 }
 
 fn render(app: &mut App) -> String {
-    render_at(app, 100, 10)
+    render_at(app, 100, 11)
 }
 
 fn app(ns: &str, readonly: bool) -> App {
@@ -375,7 +375,7 @@ fn narrow_terminal_shrinks_other_columns_before_name() {
     let mut app = app("shop", false);
     keys(&mut app, ":po all\n");
     pods(&mut app, &[("load-07", "pending-869d7449dc-2abcd", 45), ("load-07", "pending-869d7449dc-2wxyz", 45)]);
-    let screen = render_at(&mut app, 80, 9);
+    let screen = render_at(&mut app, 83, 10);
     assert!(screen.contains("pending-869d7449dc-2abcd") && screen.contains("pending-869d7449dc-2wxyz"), "{screen}");
     assert!(screen.contains("AGE"), "AGE still fits: {screen}");
     assert!(screen.contains("STATUS") && !screen.contains("NODE"), "optional columns go first: {screen}");
@@ -845,8 +845,8 @@ fn a_long_refusal_wraps_dim_and_the_title_says_no_access_at_80_columns() {
     assert!(title.contains("pods(kube-system)[no access]") && !title.contains('…'), "{title}");
     // Dim, under the error line.
     let buf = term.backend().buffer();
-    let y = (0..24).find(|&y| buf[(1, y)].symbol() == "p" && buf[(2, y)].symbol() == "o" && y > 3).expect(&screen);
-    assert!(buf[(1, y)].modifier.contains(Modifier::DIM), "{screen}");
+    let y = (0..24).find(|&y| buf[(2, y)].symbol() == "p" && buf[(3, y)].symbol() == "o" && y > 3).expect(&screen);
+    assert!(buf[(2, y)].modifier.contains(Modifier::DIM), "{screen}");
     insta::assert_snapshot!(screen);
 }
 
@@ -870,14 +870,14 @@ fn a_long_progress_line_keeps_its_time_and_count_at_80_columns() {
         id: 2,
         text: format!("draining {node} · evicted 7/11 · 2 refused (429), retrying"),
     });
-    let out = render_at(&mut app, 80, 12);
+    let out = render_at(&mut app, 80, 13);
     let line = out.lines().rev().nth(2).unwrap();
     assert!(line.contains(&format!("draining {node}")), "{out}");
     assert!(line.contains("… · 0s · +1 more"), "{out}");
     insta::assert_snapshot!(out);
     // A short one isn't cut.
     let mut app = app_with_progress("restarting deployment shop/web…");
-    let out = render_at(&mut app, 80, 12);
+    let out = render_at(&mut app, 80, 13);
     assert!(out.contains(" ⠋ restarting deployment shop/web… · 0s "), "{out}");
 }
 
@@ -1666,15 +1666,15 @@ fn a_flash_gets_its_own_line_and_the_breadcrumb_stays() {
     let mut app = app("shop", false);
     three_pods(&mut app);
     // Just tall enough for the three rows without a flash.
-    let before = render_at(&mut app, 100, 10);
+    let before = render_at(&mut app, 100, 11);
     app.flash_info("deleted 5 pods");
-    let screen = render_at(&mut app, 100, 10);
+    let screen = render_at(&mut app, 100, 11);
     assert!(screen.contains(" pods(shop) ") && screen.contains(" ✓ deleted 5 pods"), "{screen}");
     // The table gives up a row while the flash shows, and gets it back.
     assert!(!screen.contains("web-1") && before.contains("web-1"), "{before}\n{screen}");
     insta::assert_snapshot!(screen);
     app.flash = None;
-    assert_eq!(render_at(&mut app, 100, 10), before);
+    assert_eq!(render_at(&mut app, 100, 11), before);
 }
 
 #[test]
@@ -1937,7 +1937,7 @@ fn two_bracket_presses_between_draws_move_two_sections() {
 // ---- M13: health under the cursor, recent changes -------------------------
 
 fn buffer_with(palette: theme::Palette, app: &mut App) -> ratatui::buffer::Buffer {
-    buffer_at(app, palette, 100, 10)
+    buffer_at(app, palette, 100, 11)
 }
 
 fn buffer_at(app: &mut App, palette: theme::Palette, width: u16, height: u16) -> ratatui::buffer::Buffer {
@@ -1996,8 +1996,8 @@ fn the_cursor_keeps_a_failing_rows_colour_in_every_palette() {
         let (sx, sy) = find(&buf, "CrashLoopBackOff");
         assert_eq!((buf[(sx, sy)].fg, buf[(sx, sy)].bg), (palette.error, tint));
         // The bar in the gutter, in the accent.
-        assert_eq!(buf[(0, y)].symbol(), "▌");
-        assert_eq!(buf[(0, y)].fg, palette.accent);
+        assert_eq!(buf[(1, y)].symbol(), "▍");
+        assert_eq!(buf[(1, y)].fg, palette.accent);
         // Readable: a tint is neither the error colour nor the accent.
         assert_ne!(palette.cursor_bg, Some(palette.error));
         assert_ne!(palette.cursor_bg, Some(palette.accent));
@@ -2018,7 +2018,7 @@ fn high_contrast_underlines_the_cursor_instead_of_tinting_it() {
         assert_eq!((cell.fg, cell.bg), (hc.error, Color::Reset), "no tint");
         assert!(cell.modifier.contains(Modifier::BOLD | Modifier::UNDERLINED), "{:?}", cell.modifier);
     }
-    assert_eq!(buf[(0, y)].symbol(), "▌", "the bar stays");
+    assert_eq!(buf[(1, y)].symbol(), "▍", "the bar stays");
     // Rows off the cursor are not underlined.
     let (x, y) = find(&buf, "api-1");
     assert!(!buf[(x, y)].modifier.contains(Modifier::UNDERLINED));
@@ -2062,8 +2062,8 @@ fn reconnecting_dims_the_cursor_bar_and_mark_too() {
     app.update(AppEvent::WatchHealth { view: id, health });
     let buf = buffer_with(theme::Palette::dark(), &mut app);
     let (x, y) = find(&buf, "api-7f9c");
-    assert_eq!(buf[(0, y)].symbol(), "▌");
-    assert!(buf[(0, y)].modifier.contains(Modifier::DIM), "the bar");
+    assert_eq!(buf[(1, y)].symbol(), "▍");
+    assert!(buf[(1, y)].modifier.contains(Modifier::DIM), "the bar");
     assert_eq!(buf[(x - 1, y)].symbol(), "●");
     assert!(buf[(x - 1, y)].modifier.contains(Modifier::DIM), "the mark");
     assert!(buf[(x, y)].modifier.contains(Modifier::DIM), "the row");
@@ -2112,7 +2112,7 @@ fn a_marked_row_under_the_cursor_shows_both_marks() {
     keys(&mut app, " k");
     let buf = buffer_with(theme::Palette::dark(), &mut app);
     let (x, y) = find(&buf, "api-7f9c");
-    assert_eq!(buf[(0, y)].symbol(), "▌", "the bar on the cursor row");
+    assert_eq!(buf[(1, y)].symbol(), "▍", "the bar on the cursor row");
     assert_eq!(buf[(x - 1, y)].symbol(), "●", "the mark in its gutter");
 }
 
@@ -2249,36 +2249,36 @@ fn hidden_columns_still_filter_and_sort() {
     };
     let rows = vec![row("web-1", "node-a", 45), row("api-7f9c", "node-b", 3 * 86400), row("db-0", "node-a", 7200)];
     app.update(AppEvent::Rows { view: id, rows, relist: true, at: std::time::Instant::now() });
-    render_at(&mut app, 40, 10);
+    render_at(&mut app, 40, 11);
     // NODE is off-screen at 40 columns; the filter still matches it.
     keys(&mut app, "/node-b\n");
-    let out = render_at(&mut app, 40, 10);
+    let out = render_at(&mut app, 40, 11);
     assert!(title_line(&out).contains("[1/3]") && out.contains("api-7f9c") && !out.contains("web-1"), "{out}");
     press_mod(&mut app, KeyCode::Esc, KeyModifiers::NONE);
     // AGE is off-screen too: sorting by it works, and the title says so.
     keys(&mut app, "A");
-    let out = render_at(&mut app, 40, 10);
+    let out = render_at(&mut app, 40, 11);
     let names: Vec<&str> = out
         .lines()
-        .skip(3)
+        .skip(4)
         .take(3)
-        .map(|l| l.trim_start_matches(['"', '│', '▌']).split_whitespace().next().unwrap())
+        .map(|l| l.trim_start_matches(['"', '│', '▍']).split_whitespace().next().unwrap())
         .collect();
     assert_eq!(names, ["web-1", "db-0", "api-7f9c"], "{out}");
     assert!(title_line(&out).contains("↑age"), "{out}");
     keys(&mut app, "A");
-    let out = render_at(&mut app, 40, 10);
+    let out = render_at(&mut app, 40, 11);
     assert!(title_line(&out).contains("↓age"), "{out}");
     let names: Vec<&str> = out
         .lines()
-        .skip(3)
+        .skip(4)
         .take(3)
-        .map(|l| l.trim_start_matches(['"', '│', '▌']).split_whitespace().next().unwrap())
+        .map(|l| l.trim_start_matches(['"', '│', '▍']).split_whitespace().next().unwrap())
         .collect();
     assert_eq!(names, ["api-7f9c", "db-0", "web-1"], "{out}");
     // Scrolled so AGE shows, the title drops the sort.
     press_mod(&mut app, KeyCode::Right, KeyModifiers::SHIFT);
-    let out = render_at(&mut app, 40, 10);
+    let out = render_at(&mut app, 40, 11);
     assert!(!title_line(&out).contains("age"), "{out}");
 }
 
@@ -2394,11 +2394,11 @@ fn a_table_that_fits_has_no_arrows_and_arrow_right_does_nothing() {
 #[test]
 fn scrolling_cuts_the_next_column_into_the_space_left_at_50_columns() {
     let mut app = eks_pods_with("CreateContainerConfigError");
-    let out = render_at(&mut app, 50, 10);
+    let out = render_at(&mut app, 50, 11);
     let header = out.lines().nth(2).unwrap();
     let (ready, status) = (header.find("READY").expect(&out), header.find("STAT").expect(&out));
     assert!(ready < status, "{out}");
-    assert!(out.contains("CreateContai…"), "STATUS cut with …: {out}");
+    assert!(out.contains("CreateCon…"), "STATUS cut with …: {out}");
     assert!(!out.contains("CreateContainerConfigError"), "{out}");
     assert!(title_line(&out).contains('›'), "{out}");
     insta::assert_snapshot!(out);
@@ -2994,12 +2994,12 @@ fn the_current_context_is_marked_and_bold_at_every_width() {
             assert_eq!(t.model.selected().unwrap().name, current, "{w}");
             // Off it, so its bold is its own and not the cursor's.
             keys(&mut app, "j");
-            let buf = buffer_at(&mut app, dark, w, 12);
-            let marked: Vec<u16> = (0..buf.area.height).filter(|&y| buf[(2, y)].symbol() == "●").collect();
+            let buf = buffer_at(&mut app, dark, w, 13);
+            let marked: Vec<u16> = (0..buf.area.height).filter(|&y| buf[(3, y)].symbol() == "●").collect();
             let screen: Vec<String> = (0..buf.area.height).map(|y| buf_line(&buf, y)).collect();
             assert_eq!(marked.len(), 1, "{current} at {w}:\n{}", screen.join("\n"));
             let y = marked[0];
-            assert_eq!(buf[(2, y)].fg, dark.accent, "{current} at {w}");
+            assert_eq!(buf[(3, y)].fg, dark.accent, "{current} at {w}");
             let alias = crate::model::identity::short_name(current);
             let row = &screen[y as usize];
             assert!(row.contains(&alias), "{current} at {w}: {row}");
@@ -3009,7 +3009,7 @@ fn the_current_context_is_marked_and_bold_at_every_width() {
             // Only that row.
             let (x, y) = find(&buf, "product-catalog-dev");
             assert!(!buf[(x, y)].modifier.contains(Modifier::BOLD), "{current} at {w}");
-            assert_eq!(buf[(2, y)].symbol(), " ", "{current} at {w}");
+            assert_eq!(buf[(3, y)].symbol(), " ", "{current} at {w}");
         }
     }
 }
@@ -3017,7 +3017,7 @@ fn the_current_context_is_marked_and_bold_at_every_width() {
 #[test]
 fn the_full_name_shows_only_when_it_differs_from_the_alias() {
     let mut app = picker_app();
-    let screen = render_at(&mut app, 120, 12);
+    let screen = render_at(&mut app, 120, 13);
     let header = line_of(&screen, "CONTEXT");
     let at = header[..header.find("FULL NAME").expect(&screen)].chars().count();
     let full = |needle: &str| -> String {
@@ -3042,7 +3042,7 @@ fn the_full_name_shows_only_when_it_differs_from_the_alias() {
 fn the_ctx_picker_has_no_tags_and_its_aliases_line_up() {
     let dark = theme::Palette::dark();
     let mut app = picker_app();
-    let buf = buffer_at(&mut app, dark, 120, 12);
+    let buf = buffer_at(&mut app, dark, 120, 13);
     let screen: Vec<String> = (0..buf.area.height).map(|y| buf_line(&buf, y)).collect();
     let all = screen.join("\n");
     for tag in ["PROD", "STAGING", "STG"] {
@@ -3062,7 +3062,7 @@ fn the_ctx_picker_has_no_tags_and_its_aliases_line_up() {
 #[test]
 fn the_ctx_picker_at_80_columns_shows_the_namespace_and_cluster() {
     let mut app = picker_app_on(PICKER_ARN);
-    let screen = render_at(&mut app, 80, 12);
+    let screen = render_at(&mut app, 80, 13);
     let col = |line: &str, x: usize| line.chars().skip(x).collect::<String>();
     let header = line_of(&screen, "CONTEXT");
     let at = |name: &str| header[..header.find(name).unwrap()].chars().count();
@@ -3070,8 +3070,8 @@ fn the_ctx_picker_at_80_columns_shows_the_namespace_and_cluster() {
     let prod = line_of(&screen, "payments-prod");
     assert!(col(prod, ns).starts_with("billing "), "{screen}");
     assert!(col(prod, cluster).starts_with("payments-prod-eu"), "{screen}");
-    let current = line_of(&screen, "▌");
-    assert!(current.contains("▌ ● ") && current.contains("payments-prod"), "{screen}");
+    let current = line_of(&screen, "▍");
+    assert!(current.contains("▍ ● ") && current.contains("payments-prod"), "{screen}");
     let local = line_of(&screen, "local-k8s-cluster");
     assert!(col(local, ns).starts_with("default "), "{screen}");
     assert!(col(local, cluster).starts_with("local-k8s-cluster"), "{screen}");
@@ -3081,7 +3081,7 @@ fn the_ctx_picker_at_80_columns_shows_the_namespace_and_cluster() {
 #[test]
 fn the_ctx_picker_at_120_columns() {
     let mut app = picker_app();
-    let screen = render_at(&mut app, 120, 12);
+    let screen = render_at(&mut app, 120, 13);
     // Sorted by alias, the arrow on CONTEXT; the cursor on the current context.
     assert!(line_of(&screen, "CONTEXT").contains("CONTEXT↑"), "{screen}");
     let order: Vec<usize> = ["local-k8s-cluster", PICKER_ALIAS, " play ", "product-catalog-dev", "staging-eu-1"]
@@ -3089,7 +3089,7 @@ fn the_ctx_picker_at_120_columns() {
         .map(|n| screen.lines().skip(1).position(|l| l.contains(n)).unwrap())
         .collect();
     assert!(order.is_sorted(), "{screen}");
-    assert!(line_of(&screen, "▌").contains("● local-k8s-cluster"), "{screen}");
+    assert!(line_of(&screen, "▍").contains("● local-k8s-cluster"), "{screen}");
     assert!(!screen.contains("USER") && !screen.contains("SERVER") && !screen.contains("CURRENT"), "{screen}");
     insta::assert_snapshot!(screen);
 }
@@ -3129,7 +3129,7 @@ fn a_picker_of_cluster_user_pairs_marks_them_dim() {
     // Off the cursor row, the marker is dim.
     let (_, y) = find(&buf, "docker-desktop");
     let line = buf_line(&buf, y);
-    assert!(!line.contains('▌'), "{all}");
+    assert!(!line.contains('▍'), "{all}");
     let x = line[..line.find("cluster + user").unwrap()].chars().count() as u16;
     assert!(buf[(x, y)].modifier.contains(Modifier::DIM), "{all}");
     // The reason says why these aren't contexts.
@@ -3149,7 +3149,7 @@ fn an_empty_picker_says_why_and_how_to_add_a_context_and_q_quits() {
     let reason = crate::cluster::kube::NO_PAIRS_REASON.to_owned();
     let mut app = App::picker(Vec::new(), false, Some(reason), Default::default());
     app.start();
-    let screen = render_at(&mut app, 120, 12);
+    let screen = render_at(&mut app, 120, 13);
     assert!(screen.contains("contexts[0]"), "{screen}");
     let reason = line_of(&screen, "no cluster has a user");
     assert!(reason.contains("the kubeconfig has no contexts, and no cluster has a user of the same name"), "{screen}");
@@ -3222,7 +3222,7 @@ fn a_ctx_switch_keeps_the_config_for_the_next_picker() {
         remembered: Default::default(),
     });
     keys(&mut app, ":ctx\n");
-    let screen = render_at(&mut app, 120, 10);
+    let screen = render_at(&mut app, 120, 11);
     let line =
         |needle: &str| screen.lines().find(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle}\n{screen}"));
     assert!(line("payments-eu").contains(" pay "), "{screen}");
@@ -3604,7 +3604,7 @@ fn each_view_gets_its_grid() {
     for (cmd, want) in [(":pf\n", " ^d  stop"), (":ctx\n", " enter  switch")] {
         let mut app = app("shop", false);
         keys(&mut app, cmd);
-        let g = grid(&render_at(&mut app, 120, 12));
+        let g = grid(&render_at(&mut app, 120, 13));
         assert!(g.contains(want), "{cmd}: {g}");
         insta::assert_snapshot!(format!("grid_{}", cmd.trim_start_matches(':').trim()), g);
     }
@@ -3664,13 +3664,13 @@ fn the_version_sits_at_the_bottom_right() {
 #[test]
 fn compact_mode_hides_both_rows_of_the_grid() {
     let mut app = running_and_crashing();
-    let before = render_at(&mut app, 120, 12);
+    let before = render_at(&mut app, 120, 13);
     press_mod(&mut app, KeyCode::Char('e'), KeyModifiers::CONTROL);
-    let screen = render_at(&mut app, 120, 12);
+    let screen = render_at(&mut app, 120, 13);
     assert!(!screen.contains(" ?  ") && !screen.contains("v10.10.10") && !screen.contains(" enter  open"), "{screen}");
     assert!(screen.lines().last().unwrap().contains("pods(shop)"), "the breadcrumb is the last line: {screen}");
     press_mod(&mut app, KeyCode::Char('e'), KeyModifiers::CONTROL);
-    assert_eq!(render_at(&mut app, 120, 12), before);
+    assert_eq!(render_at(&mut app, 120, 13), before);
 }
 
 #[test]
@@ -3679,19 +3679,19 @@ fn the_table_body_loses_a_row_to_the_grid_and_pages_by_it() {
     let names: Vec<String> = (0..50).map(|i| format!("pod-{i:03}")).collect();
     let list: Vec<(&str, &str, i64)> = names.iter().map(|n| ("shop", n.as_str(), 60)).collect();
     pods(&mut app, &list);
-    // 24 rows: header, the table's border, title and column header, the
-    // bottom border, the breadcrumb and two grid rows.
+    // 24 rows: header, the table's border, title, column header and its
+    // rule, the bottom border, the breadcrumb and two grid rows.
     let screen = render_at(&mut app, 120, 24);
-    assert_eq!(app.page, 17, "{screen}");
-    assert!(screen.contains("pod-016") && !screen.contains("pod-017"), "{screen}");
+    assert_eq!(app.page, 16, "{screen}");
+    assert!(screen.contains("pod-015") && !screen.contains("pod-016"), "{screen}");
     press(&mut app, KeyCode::PageDown);
     let screen = render_at(&mut app, 120, 24);
     let Some(View::Table(t)) = app.top() else { panic!() };
-    assert_eq!(t.model.cursor(), 17);
-    assert!(screen.contains("pod-017"), "{screen}");
+    assert_eq!(t.model.cursor(), 16);
+    assert!(screen.contains("pod-016"), "{screen}");
     press_mod(&mut app, KeyCode::Char('e'), KeyModifiers::CONTROL);
     render_at(&mut app, 120, 24);
-    assert_eq!(app.page, 20, "compact: the header and both grid rows come back to the table");
+    assert_eq!(app.page, 19, "compact: the header and both grid rows come back to the table");
 }
 
 #[test]
@@ -4171,14 +4171,21 @@ fn the_scoped_namespace_is_marked_in_the_namespaces_table() {
     };
     let mut app = app("shop", false);
     let out = mark_rows(&mut app);
-    let line = |s: &str, name: &str| s.lines().find(|l| l.contains(name)).unwrap().to_owned();
+    // Left of the STATUS glyph (`● Active`): the lead, and the name's own mark.
+    let line = |s: &str, name: &str| {
+        let l = s.lines().find(|l| l.contains(name)).unwrap();
+        l.split("● Active").next().unwrap().to_owned()
+    };
     assert!(line(&out, "shop").contains('●'), "{out}");
     assert!(!line(&out, "kube-system").contains('●'), "{out}");
     // All namespaces: none is current.
     let mut all = App::new(FakeCluster::info(), String::new(), false);
     all.start();
     let out = mark_rows(&mut all);
-    assert!(out.lines().filter(|l| l.contains("Active")).all(|l| !l.contains('●')), "{out}");
+    assert!(
+        out.lines().filter(|l| l.contains("Active")).all(|l| !l.split("● Active").next().unwrap().contains('●')),
+        "{out}"
+    );
 }
 
 #[test]
@@ -4499,7 +4506,7 @@ fn json_with_a_two_kilobyte_message_and_deep_nesting_draws() {
 #[test]
 fn the_grid_offers_j_json_in_logs() {
     let mut app = json_logs(&["a line"]);
-    let g = grid(&render_at(&mut app, 120, 12));
+    let g = grid(&render_at(&mut app, 120, 13));
     assert!(g.contains(" J  json"), "{g}");
 }
 
@@ -4531,7 +4538,7 @@ fn pods_show_cpu_and_mem_between_node_and_age_and_dashes_before_the_first_sample
             use_of("shop", "big-4", 12_000, 20 << 30),
         ],
     );
-    let screen = render_at(&mut app, 120, 12);
+    let screen = render_at(&mut app, 120, 13);
     insta::assert_snapshot!(screen);
 }
 
@@ -4572,7 +4579,7 @@ fn nodes_show_cpu_mem_and_their_shares() {
         at: std::time::Instant::now(),
     });
     set_usage(&mut app, &[use_of("", "kind-worker", 1000, 3 << 30), use_of("", "kind-worker2", 500, 1 << 30)]);
-    insta::assert_snapshot!(render_at(&mut app, 120, 10));
+    insta::assert_snapshot!(render_at(&mut app, 123, 11));
 }
 
 #[test]
@@ -4580,7 +4587,7 @@ fn on_a_narrow_terminal_ip_and_node_give_way_before_cpu_and_mem() {
     let mut app = app("shop", false);
     pods(&mut app, &[("shop", "web-1", 3600)]);
     set_usage(&mut app, &[use_of("shop", "web-1", 250, 128 << 20)]);
-    let screen = render_at(&mut app, 80, 8);
+    let screen = render_at(&mut app, 80, 9);
     assert!(screen.contains("CPU") && screen.contains("MEM") && screen.contains("250m"), "{screen}");
     assert!(!screen.contains("NODE") && !screen.contains("10.0.0.0"), "optional columns go first:\n{screen}");
 }
@@ -4796,7 +4803,7 @@ fn a_credential_failure_shows_its_line_and_the_header_cant_connect_until_it_work
     let row = screen.lines().position(|l| l.contains(line)).expect("the line shows");
     assert!(screen.lines().nth(row).unwrap().contains(&format!("✗ {line}")), "{screen}");
     // In the error colour.
-    let mut term = Terminal::new(TestBackend::new(100, 10)).unwrap();
+    let mut term = Terminal::new(TestBackend::new(100, 11)).unwrap();
     term.draw(|f| draw(f, &mut a)).unwrap();
     let buf = term.backend().buffer().clone();
     let x = (0..100).find(|&x| buf[(x, row as u16)].symbol() == "A").unwrap();
@@ -5014,7 +5021,7 @@ fn an_applications_table_read_only() {
     let apps = [argo_app("out-of-sync", "OutOfSync", "Healthy", None, None)];
     let mut ro = argo_table("applications", &apps);
     ro.readonly = true;
-    insta::assert_snapshot!(render_at(&mut ro, 160, 8));
+    insta::assert_snapshot!(render_at(&mut ro, 160, 9));
 }
 
 /// A canary paused at a step, as `:rollouts` lists it.
@@ -5096,7 +5103,7 @@ fn shop_with_a_rollout(readonly: bool) -> App {
 fn an_apps_resources_offer_the_rollout_keys_on_a_rollouts_row_only() {
     let mut app = shop_with_a_rollout(false);
     assert!(offers_rollout_keys(&app), "on the Rollout");
-    insta::assert_snapshot!(render_at(&mut app, 160, 8));
+    insta::assert_snapshot!(render_at(&mut app, 160, 9));
     keys(&mut app, "j");
     assert!(!offers_rollout_keys(&app), "on the Service");
     assert!(change_keys(&app).is_empty(), "{:?}", change_keys(&app));
@@ -5151,7 +5158,7 @@ fn an_applications_history() {
     let mut app = argo_table("applications", std::slice::from_ref(&obj));
     keys(&mut app, "h");
     watched(&mut app, &obj);
-    insta::assert_snapshot!(render_at(&mut app, 160, 10));
+    insta::assert_snapshot!(render_at(&mut app, 160, 11));
 }
 
 #[test]
@@ -5204,15 +5211,15 @@ fn h_history_is_offered_on_applications_and_c_big_c_in_the_history() {
 fn the_current_deploy_is_marked_only_when_it_is_the_synced_revision() {
     // microservice_a's sync.revision (argo_app's) is 8088f4c, none of its deploys.
     let mut obj = microservice_a();
-    let lead = |app: &mut App| render_at(app, 120, 8).lines().nth(3).unwrap().chars().take(4).collect::<String>();
+    let lead = |app: &mut App| render_at(app, 120, 10).lines().nth(4).unwrap().chars().take(5).collect::<String>();
     let mut app = argo_table("applications", std::slice::from_ref(&obj));
     keys(&mut app, "h");
     watched(&mut app, &obj);
-    assert!(!lead(&mut app).contains('◆'), "{}", render_at(&mut app, 120, 8));
+    assert!(!lead(&mut app).contains('◆'), "{}", render_at(&mut app, 120, 10));
     obj["status"]["sync"]["revision"] = serde_json::json!("75e500a45dccde4f55b79a64e222e0eda9cf155e");
     watched(&mut app, &obj);
-    assert!(lead(&mut app).contains('◆'), "{}", render_at(&mut app, 120, 8));
-    let second = render_at(&mut app, 120, 8).lines().nth(4).unwrap().chars().take(4).collect::<String>();
+    assert!(lead(&mut app).contains('◆'), "{}", render_at(&mut app, 120, 10));
+    let second = render_at(&mut app, 120, 10).lines().nth(5).unwrap().chars().take(5).collect::<String>();
     assert!(!second.contains('◆'), "only the newest");
 }
 
@@ -5320,12 +5327,12 @@ fn release_revisions() -> Vec<crate::model::row::RowRef> {
 #[test]
 fn helm_releases_and_a_releases_history() {
     let mut app = helm_releases();
-    let screen = render_at(&mut app, 120, 9);
+    let screen = render_at(&mut app, 120, 10);
     assert!(!screen.contains("<none>"), "an unknown time is a dash: {screen}");
     insta::assert_snapshot!("helm_releases", screen);
     keys(&mut app, "j\n");
     rows_on_top(&mut app, release_revisions());
-    insta::assert_snapshot!("helm_release_history", render_at(&mut app, 120, 9));
+    insta::assert_snapshot!("helm_release_history", render_at(&mut app, 120, 10));
 }
 
 #[test]
@@ -5415,15 +5422,15 @@ fn a_releases_history_offers_m_n_v_d_and_marks() {
     }
     // Two marked: shown as marked.
     keys(&mut app, " j ");
-    let screen = render_at(&mut app, 120, 10);
+    let screen = render_at(&mut app, 120, 11);
     assert!(screen.contains("[2 marked]"), "{screen}");
     // The deployed revision's lead is `◆`; a mark is `●`, in the gutter.
     let row = |rev: &str| {
         screen.lines().find(|l| l.contains(&format!("  {rev}  "))).unwrap().trim_start_matches('"').to_owned()
     };
-    assert!(row("3").starts_with("│●") && !row("3").contains('◆'), "{screen}");
-    assert!(row("2").starts_with("│  ◆") && !row("2").contains('●'), "{screen}");
-    assert!(row("1").starts_with("▌●"), "{screen}");
+    assert!(row("3").starts_with("│ ●") && !row("3").contains('◆'), "{screen}");
+    assert!(row("2").starts_with("│   ◆") && !row("2").contains('●'), "{screen}");
+    assert!(row("1").starts_with("│▍●"), "{screen}");
     insta::assert_snapshot!("helm_release_history_marked", screen);
 }
 
@@ -6206,4 +6213,64 @@ fn without_chips_the_one_line_bar_draws_write_hints_like_any_other() {
             ]
         );
     });
+}
+
+fn four_pods() -> App {
+    let mut app = app("shop", false);
+    pods(&mut app, &[("shop", "api-1", 45), ("shop", "web-crash", 60), ("shop", "db-1", 70), ("shop", "cache-1", 80)]);
+    keys(&mut app, "j");
+    app
+}
+
+#[test]
+fn the_main_panel_border_is_the_accent_colour() {
+    let mut app = pods_app();
+    let buf = buffer_at(&mut app, theme::Palette::dark(), 100, 14);
+    assert_eq!(buf[(0, 1)].symbol(), "╭");
+    assert_eq!(buf[(0, 1)].fg, theme::Palette::dark().accent);
+}
+
+#[test]
+fn the_table_status_counts_position_and_failures() {
+    let mut app = four_pods();
+    let buf = buffer_at(&mut app, theme::Palette::dark(), 100, 14);
+    let y = 1;
+    assert!(row_text(&buf, y).trim_end().ends_with(" 2 of 4 · 1 failing ╮"), "{}", row_text(&buf, y));
+}
+
+#[test]
+fn status_glyphs_follow_health() {
+    let mut app = four_pods();
+    let p = theme::Palette::dark();
+    let buf = buffer_at(&mut app, p, 100, 14);
+    let (x, y) = find(&buf, "CrashLoopBackOff");
+    assert_eq!(buf[(x - 2, y)].symbol(), "✗");
+    assert_eq!(buf[(x - 2, y)].fg, p.error);
+    let (x, y) = find(&buf, "Running");
+    assert_eq!(buf[(x - 2, y)].symbol(), "●");
+    assert_eq!(buf[(x - 2, y)].fg, p.ok);
+}
+
+#[test]
+fn the_cursor_row_has_a_bar() {
+    let mut app = four_pods();
+    let p = theme::Palette::dark();
+    let buf = buffer_at(&mut app, p, 100, 14);
+    // Sorted by name, the second row is cache-1.
+    let (_, y) = find(&buf, "cache-1");
+    assert_eq!(buf[(1, y)].symbol(), "▍");
+    assert_eq!(buf[(1, y)].fg, p.accent);
+    let (_, y) = find(&buf, "api-1");
+    assert_eq!(buf[(1, y)].symbol(), " ");
+}
+
+#[test]
+fn a_rule_separates_the_header_from_the_rows() {
+    let mut app = four_pods();
+    let buf = buffer_at(&mut app, theme::Palette::dark(), 100, 14);
+    let (_, hy) = find(&buf, "NAME");
+    assert!(row_text(&buf, hy + 1).contains("──────"), "{}", row_text(&buf, hy + 1));
+    assert_eq!(buf[(5, hy + 1)].fg, theme::Palette::dark().border);
+    let (_, y) = find(&buf, "api-1");
+    assert_eq!(y, hy + 2);
 }

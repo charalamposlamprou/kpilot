@@ -3,10 +3,11 @@ source: src/ui/tests.rs
 expression: render(&mut app)
 ---
 " kpilot   —  ns default                                                                 ○ no context"
-"╭ contexts[2] ─────────────────────────────────────────────────────────────────────────────────────╮"
-"│   CONTEXT↑   NAMESPACE  CLUSTER                                                                  │"
-"▌   dev        default    dev                                                                      │"
-"│   other      default    other                                                                    │"
+"╭ contexts[2] ───────────────────────────────────────────────────────────────────────────── 1 of 2 ╮"
+"│    CONTEXT↑   NAMESPACE  CLUSTER                                                                 │"
+"│──────────────────────────────────────────────────────────────────────────────────────────────────│"
+"│▍   dev        default    dev                                                                     │"
+"│    other      default    other                                                                   │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " contexts                                                                                           "
 " ! no context named "x"                                                                             "

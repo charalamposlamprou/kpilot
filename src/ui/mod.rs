@@ -2,6 +2,7 @@
 //! position and page size, which depend on the terminal's size.
 
 pub mod explain;
+pub mod frame;
 pub mod help;
 pub mod logs;
 pub mod overlay;

@@ -3,10 +3,10 @@ source: src/ui/tests.rs
 expression: screen
 ---
 " kpilot   dev  ns shop  dev · dev                                                             ● live"
-"╭ pods(shop)[1] ───────────────────────────────────────────────────────────────────────────────────╮"
-"│NAME↑                READY    STATUS      RESTARTS  IP    NODE    AGE                             │"
-"▌argocd-dex-server                                                                                 │"
-"│               ╭ Previous logs of argocd-dex-server: which restarted container? ──╮               │"
+"╭ pods(shop)[1] ─────────────────────────────────────────────────────────────────────────── 1 of 1 ╮"
+"│ NAME↑                READY      STATUS      RESTARTS  IP    NODE    AGE                          │"
+"│──────────────────────────────────────────────────────────────────────────────────────────────────│"
+"│▍argocd-dex-ser╭ Previous logs of argocd-dex-server: which restarted container? ──╮               │"
 "│               │ sidecar    5 restarts · exited 1 Error                           │               │"
 "│               │ copyutil   1 restart · killed by signal 9                        │               │"
 "│               ╰──────────────────────────────────────────────────────────────────╯               │"

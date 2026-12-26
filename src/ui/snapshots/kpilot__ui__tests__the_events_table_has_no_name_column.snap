@@ -3,10 +3,11 @@ source: src/ui/tests.rs
 expression: render(&mut app)
 ---
 " kpilot   dev  ns shop  dev · dev                                                             ● live"
-"╭ events(shop)[2] ─────────────────────────────────────────────────────────────────────────────────╮"
-"│LAST SEEN↑    TYPE       REASON     OBJECT       MESSAGE                                          │"
-"▌60s           Warning    BackOff    pod/web-1    Back-off                                         │"
-"│60m           Warning    BackOff    pod/web-1    Back-off                                         │"
+"╭ events(shop)[2] ───────────────────────────────────────────────────────────────────────── 1 of 2 ╮"
+"│ LAST SEEN↑    TYPE       REASON     OBJECT       MESSAGE                                         │"
+"│──────────────────────────────────────────────────────────────────────────────────────────────────│"
+"│▍60s           Warning    BackOff    pod/web-1    Back-off                                        │"
+"│ 60m           Warning    BackOff    pod/web-1    Back-off                                        │"
 "│                                                                                                  │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " events(shop)                                       <0> all  <1> shop  <2> default  <3> kube-system "

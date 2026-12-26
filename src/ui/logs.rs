@@ -7,7 +7,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph, Widget, Wrap};
+use ratatui::widgets::{Paragraph, Widget, Wrap};
 
 use super::theme;
 use crate::app::views::{Severity, severity};
@@ -50,8 +50,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
     if view.json {
         title.push(flag(true, "json"));
     }
-    let block =
-        Block::bordered().border_type(BorderType::Rounded).border_style(theme::border()).title(Line::from(title));
+    let block = super::frame::main_block(Line::from(title), None);
     let inner = block.inner(area);
     block.render(area, buf);
     let height = inner.height as usize;

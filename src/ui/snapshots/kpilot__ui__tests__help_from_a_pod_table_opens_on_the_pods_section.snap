@@ -3,10 +3,10 @@ source: src/ui/tests.rs
 expression: screen
 ---
 " kpil╭ keys · kpilot 10.10.10 (/ search, ] [ sections, j k scroll, esc to close) ──────────────────────────────────╮live"
-"╭ pod│ Pods                                                                                                        │───╮"
-"│NAME│            enter  open: pods of a workload, namespace or node, containers of a pod, logs of a container     │   │"
-"▌web-│                y  YAML                                                                                      │   │"
-"│    │                d  describe                                                                                  │   │"
+"╭ pod│ Pods                                                                                                        │ 1 ╮"
+"│ NAM│            enter  open: pods of a workload, namespace or node, containers of a pod, logs of a container     │   │"
+"│────│                y  YAML                                                                                      │───│"
+"│▍web│                d  describe                                                                                  │   │"
 "│    │                X  explain: what is wrong with the object, worst first                                       │   │"
 "│    │                E  events of the selected object                                                             │   │"
 "│    │                J  jump to the controller that owns the object (pod to replicaset, replicaset to deployment) │   │"

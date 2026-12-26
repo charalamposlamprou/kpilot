@@ -7,7 +7,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Widget};
+use ratatui::widgets::Widget;
 use unicode_width::UnicodeWidthStr;
 
 use super::theme;
@@ -446,7 +446,7 @@ fn warnings(buf: &mut Buffer, area: Rect, view: &PulsesView, list: &[Warning], r
 /// kinds have no namespace.
 pub fn draw(buf: &mut Buffer, area: Rect, view: &mut PulsesView, now: i64, metrics: bool, registry: &Registry) {
     let title = Line::from(Span::styled(format!(" {} ", view.title()), theme::title()));
-    let block = Block::bordered().border_type(BorderType::Rounded).border_style(theme::border()).title(title);
+    let block = super::frame::main_block(title, None);
     let inner = block.inner(area);
     block.render(area, buf);
     if inner.width == 0 || inner.height == 0 {

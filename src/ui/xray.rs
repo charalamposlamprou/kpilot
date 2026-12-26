@@ -5,7 +5,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Widget};
+use ratatui::widgets::Widget;
 
 use super::explain::wrap;
 use super::theme;
@@ -67,8 +67,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut XrayView) {
     if view.loading {
         title.push(Span::styled("loading… ", theme::label()));
     }
-    let block =
-        Block::bordered().border_type(BorderType::Rounded).border_style(theme::border()).title(Line::from(title));
+    let block = super::frame::main_block(Line::from(title), None);
     let inner = block.inner(area);
     block.render(area, buf);
     view.height = inner.height as usize;
