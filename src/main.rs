@@ -5,15 +5,15 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{CommandFactory, Parser};
 
-use k9s_rs::app::{App, ServerVersion, StartView, alias_warnings};
-use k9s_rs::cli::{Args, ExplainArgs, Sub};
-use k9s_rs::cluster::Cluster;
-use k9s_rs::cluster::disconnected::Disconnected;
-use k9s_rs::cluster::kube::{ConnectOpts, KubeCluster, Startup, connect_opts, load_contexts, startup};
-use k9s_rs::config::{Settings, SharedConfig};
-use k9s_rs::explain_cli::{self, Request, use_colour};
-use k9s_rs::ui::theme::{self, Palette};
-use k9s_rs::{config, logging, state, tui, update};
+use kpilot::app::{App, ServerVersion, StartView, alias_warnings};
+use kpilot::cli::{Args, ExplainArgs, Sub};
+use kpilot::cluster::Cluster;
+use kpilot::cluster::disconnected::Disconnected;
+use kpilot::cluster::kube::{ConnectOpts, KubeCluster, Startup, connect_opts, load_contexts, startup};
+use kpilot::config::{Settings, SharedConfig};
+use kpilot::explain_cli::{self, Request, use_colour};
+use kpilot::ui::theme::{self, Palette};
+use kpilot::{config, logging, state, tui, update};
 
 /// Where startup stands once the terminal has answered.
 enum Begin {
@@ -141,19 +141,19 @@ fn main() -> Result<()> {
     app.flash_config_warnings(&warnings);
     // A newer release already known shows at once; a check, if due, runs
     // in the background once the TUI is up.
-    let now = k9s_rs::model::age::now();
+    let now = kpilot::model::age::now();
     let update = update::Plan::at_startup(state_path.as_deref(), config.update_check, env!("CARGO_PKG_VERSION"), now);
     app.newer_release = update.cached.clone();
     // After an upgrade, once: the notice never blocks a key, nor hides a
     // config warning.
     // The version seen is recorded in the background, after the first
     // requests: the write's fsync is slow on macOS.
-    let seen = k9s_rs::model::changelog::on_start(state_path.as_deref(), &state, env!("CARGO_PKG_VERSION"));
+    let seen = kpilot::model::changelog::on_start(state_path.as_deref(), &state, env!("CARGO_PKG_VERSION"));
     if let Some(note) = seen.notice {
         app.flash_upgrade_notice(note);
     }
     let memory = tui::Memory { path: state_path, state, update: update.due(now), record_version: seen.record };
-    let kubeconfig = k9s_rs::cluster::kubeconfig_edit::Source::from_env(args.kubeconfig.clone());
+    let kubeconfig = kpilot::cluster::kubeconfig_edit::Source::from_env(args.kubeconfig.clone());
     let res = tui::run(&rt, cluster, connector, kubeconfig, app, memory, dark_background, shared);
     // Don't wait on a hung API request on the way out.
     rt.shutdown_timeout(Duration::from_millis(200));
@@ -197,7 +197,7 @@ fn explain_command(args: &Args, explain: &ExplainArgs) -> Result<i32> {
             let why = reason.unwrap_or_else(|| "no context to connect to".into());
             let names: Vec<&str> = contexts.all.iter().map(|c| c.context.as_str()).collect();
             match names.is_empty() {
-                true => bail!("{why}\nadd one with: {}", k9s_rs::cluster::kube::ADD_CONTEXT),
+                true => bail!("{why}\nadd one with: {}", kpilot::cluster::kube::ADD_CONTEXT),
                 false => bail!("{why}\npass --context with one of: {}", names.join(", ")),
             }
         }
@@ -213,7 +213,7 @@ fn explain_command(args: &Args, explain: &ExplainArgs) -> Result<i32> {
     };
     let cluster = match connected {
         Ok(cluster) => cluster,
-        Err(e) => match e.downcast_ref::<k9s_rs::cluster::exec::ExecFailure>() {
+        Err(e) => match e.downcast_ref::<kpilot::cluster::exec::ExecFailure>() {
             Some(failed) => bail!("{}", failed.line),
             None => return Err(e.context("connecting")),
         },
@@ -225,7 +225,7 @@ fn explain_command(args: &Args, explain: &ExplainArgs) -> Result<i32> {
         all: explain.all,
         namespace: args.namespace.clone().unwrap_or_else(|| cluster.info().namespace.clone()),
     };
-    let now = k9s_rs::model::age::now();
+    let now = kpilot::model::age::now();
     let colour = use_colour(explain.color, tty, no_color);
     let outcome = rt.block_on(explain_cli::run(&cluster, &req, width, colour, now, &mut io::stdout().lock()));
     for e in &outcome.errors {

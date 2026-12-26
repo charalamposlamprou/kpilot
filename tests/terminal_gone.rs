@@ -70,7 +70,7 @@ fn start(name: &str) -> Tui {
     // SAFETY: both fds were just opened, and are owned from here on.
     let (master, slave) = unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) };
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_k9s-rs"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_kpilot"));
     cmd.arg("--readonly")
         .args(["--kubeconfig", kubeconfig.to_str().unwrap()])
         .args(["--config", config.to_str().unwrap()])

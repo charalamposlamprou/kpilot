@@ -7,10 +7,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
-use k9s_rs::model::columns::ColumnSet;
-use k9s_rs::model::registry::Registry;
-use k9s_rs::model::row::RowRef;
-use k9s_rs::model::table::{Sort, SortKey, TableModel};
+use kpilot::model::columns::ColumnSet;
+use kpilot::model::registry::Registry;
+use kpilot::model::row::RowRef;
+use kpilot::model::table::{Sort, SortKey, TableModel};
 use kube::api::DynamicObject;
 use serde_json::json;
 

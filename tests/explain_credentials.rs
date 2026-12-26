@@ -42,7 +42,7 @@ fn setup(name: &str, stderr: &str, env: &str) -> (PathBuf, PathBuf) {
 /// Runs `explain` with HOME and the AWS config in `dir`: its exit status
 /// and stderr.
 fn explain(dir: &Path, kubeconfig: &Path) -> (Option<i32>, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_k9s-rs"))
+    let out = Command::new(env!("CARGO_BIN_EXE_kpilot"))
         .args(["--kubeconfig", kubeconfig.to_str().unwrap(), "--log-file", dir.join("log").to_str().unwrap()])
         .args(["explain", "pod/web", "-n", "shop"])
         .env("HOME", dir)
