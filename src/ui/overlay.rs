@@ -145,8 +145,8 @@ fn help_box(frame: &mut Frame, sections: &[Section], help: &HelpState, scroll: &
         "(/ search, ] [ sections, esc to close)"
     };
     let full = match newer {
-        Some(v) => format!("keys · k9s-rs {} → {v}", version()),
-        None => format!("keys · k9s-rs {}", version()),
+        Some(v) => format!("keys · kpilot {} → {v}", version()),
+        None => format!("keys · kpilot {}", version()),
     };
     // The version goes first when the title doesn't fit: never the way out.
     // Two cells of padding and two of border around it.

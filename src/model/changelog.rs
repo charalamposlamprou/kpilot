@@ -262,7 +262,7 @@ mod tests {
     }
 
     fn dir(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("k9s-rs-whatsnew-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("kpilot-whatsnew-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

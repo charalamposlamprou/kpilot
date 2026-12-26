@@ -107,9 +107,9 @@ fn the_shell_command_is_fixed() {
 #[test]
 fn the_pod_is_what_the_constraints_say() {
     let m = manifest(&spec("data", false, Placement::Any));
-    assert_eq!(m["metadata"]["name"], "k9s-rs-browse-data-ab3x9");
+    assert_eq!(m["metadata"]["name"], "kpilot-browse-data-ab3x9");
     assert_eq!(m["metadata"]["namespace"], "shop");
-    assert_eq!(m["metadata"]["labels"], json!({"app.kubernetes.io/managed-by": "k9s-rs", "k9s-rs.io/browse": "data"}));
+    assert_eq!(m["metadata"]["labels"], json!({"app.kubernetes.io/managed-by": "kpilot", "kpilot.io/browse": "data"}));
     let s = &m["spec"];
     assert_eq!(s["restartPolicy"], "Never");
     assert_eq!(s["activeDeadlineSeconds"], 3600);
@@ -169,9 +169,9 @@ fn a_63_character_claim_still_gives_a_valid_name_and_label() {
     assert_eq!(long.len(), 63);
     let m = manifest(&spec(&long, false, Placement::Any));
     let name = m["metadata"]["name"].as_str().unwrap();
-    let label = m["metadata"]["labels"]["k9s-rs.io/browse"].as_str().unwrap();
+    let label = m["metadata"]["labels"]["kpilot.io/browse"].as_str().unwrap();
     assert!(name.len() <= 63, "{name}");
-    assert!(name.starts_with("k9s-rs-browse-aaaa") && name.ends_with("-ab3x9"));
+    assert!(name.starts_with("kpilot-browse-aaaa") && name.ends_with("-ab3x9"));
     assert_eq!(label, long);
     // The claim itself is referenced whole.
     assert_eq!(m["spec"]["volumes"][0]["persistentVolumeClaim"]["claimName"], long.as_str());
@@ -182,15 +182,15 @@ fn a_cut_never_ends_the_name_or_label_on_a_separator() {
     // Cut falls right after a '-' (43 chars of room): 42 a's, '-', then more.
     let pvc = format!("{}-{}", "a".repeat(42), "b".repeat(20));
     let name = helper_name(&pvc, "ab3x9");
-    assert_eq!(name, format!("k9s-rs-browse-{}-ab3x9", "a".repeat(42)));
+    assert_eq!(name, format!("kpilot-browse-{}-ab3x9", "a".repeat(42)));
     let m = manifest(&spec(&format!("{}-", "a".repeat(62)), false, Placement::Any));
-    let label = m["metadata"]["labels"]["k9s-rs.io/browse"].as_str().unwrap();
+    let label = m["metadata"]["labels"]["kpilot.io/browse"].as_str().unwrap();
     assert_eq!(label, "a".repeat(62));
 }
 
 #[test]
 fn the_pod_takes_the_name_it_is_given() {
     let mut s = spec("data", false, Placement::Any);
-    s.name = "k9s-rs-browse-data-zzzzz".into();
-    assert_eq!(manifest(&s)["metadata"]["name"], "k9s-rs-browse-data-zzzzz");
+    s.name = "kpilot-browse-data-zzzzz".into();
+    assert_eq!(manifest(&s)["metadata"]["name"], "kpilot-browse-data-zzzzz");
 }

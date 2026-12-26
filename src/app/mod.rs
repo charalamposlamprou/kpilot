@@ -107,7 +107,7 @@ fn usage_kind(t: &TableView) -> Option<UsageKind> {
 }
 
 /// The current context's credential plugin fails: the line shown until
-/// it works, and when it was last tried (on the app's clock). k9s-rs
+/// it works, and when it was last tried (on the app's clock). kpilot
 /// never logs in: it tries the plugin again, quietly, every
 /// [`CREDENTIALS_RETRY`] (less often after a timeout), by connecting anew.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -987,7 +987,7 @@ pub struct App {
     pub config_path: Option<std::path::PathBuf>,
     /// Whether that file exists.
     pub config_exists: bool,
-    /// A failed config save's kept edit (`<file>.k9srs-failed`), if one is
+    /// A failed config save's kept edit (`<file>.kpilot-failed`), if one is
     /// on disk; `:config` says where.
     pub kept_edit: Option<std::path::PathBuf>,
     /// A newer release than this one, such as `v0.14.0`: the key grid's
@@ -1310,14 +1310,14 @@ impl App {
         effects
     }
 
-    /// "k9s-rs: ctx/ns", "k9s-rs: ctx/all"; just "k9s-rs" before a context
+    /// "kpilot: ctx/ns", "kpilot: ctx/all"; just "kpilot" before a context
     /// is picked.
     fn title_text(&self) -> String {
         if self.server_version == ServerVersion::NoContext {
-            return "k9s-rs".into();
+            return "kpilot".into();
         }
         let alias = identity::alias(&self.info.context, &self.settings);
-        format!("k9s-rs: {alias}/{}", self.namespace.as_deref().unwrap_or("all"))
+        format!("kpilot: {alias}/{}", self.namespace.as_deref().unwrap_or("all"))
     }
 
     /// What kind of view is on top, as a small key that compares without

@@ -1,4 +1,4 @@
-//! `k9s-rs explain`: the explain view's report as text, without the TUI.
+//! `kpilot explain`: the explain view's report as text, without the TUI.
 //! The same gathering and rules; the same layout, on stdout.
 
 use std::io::Write;

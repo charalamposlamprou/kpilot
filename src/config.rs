@@ -532,8 +532,8 @@ pub(crate) fn load_source(source: Option<ConfigSource>, explicit: bool) -> Resul
 /// What `e` in `:config` opens when there is no file yet: every setting,
 /// commented out, so as saved it is an empty config. Changing it? Add the
 /// old text to [`PAST_HELP`], so files that start with it are refreshed.
-pub const TEMPLATE: &str = r##"# k9s-rs config. Every setting below is commented out: remove the "# " in
-# front of one to turn it on. Saved from k9s-rs (e in :config), it applies at
+pub const TEMPLATE: &str = r##"# kpilot config. Every setting below is commented out: remove the "# " in
+# front of one to turn it on. Saved from kpilot (e in :config), it applies at
 # once; a file that doesn't parse is never saved.
 
 # Colours: auto (ask the terminal), dark, light or high-contrast.
@@ -542,8 +542,8 @@ pub const TEMPLATE: &str = r##"# k9s-rs config. Every setting below is commented
 # Refuse every change to the cluster. --readonly always wins.
 # readonly = false
 
-# Look for a newer k9s-rs release once a day (GitHub's API, in the
-# background; K9SRS_NO_UPDATE_CHECK also turns it off).
+# Look for a newer kpilot release once a day (GitHub's API, in the
+# background; KPILOT_NO_UPDATE_CHECK also turns it off).
 # update_check = true
 
 # What Helm values views (v, and D's values) hide until x: "secrets" (what
@@ -628,10 +628,10 @@ pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
     save_file(path, text)
 }
 
-/// Where a failed save leaves the user's edit: `<file>.k9srs-failed`.
+/// Where a failed save leaves the user's edit: `<file>.kpilot-failed`.
 pub fn failed_edit_path(path: &Path) -> PathBuf {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "config.toml".into());
-    path.with_file_name(format!("{name}.k9srs-failed"))
+    path.with_file_name(format!("{name}.kpilot-failed"))
 }
 
 fn save_file(path: &Path, text: &str) -> std::io::Result<()> {
@@ -640,7 +640,7 @@ fn save_file(path: &Path, text: &str) -> std::io::Result<()> {
     let name = target.file_name().ok_or_else(|| std::io::Error::other("no file name"))?.to_string_lossy().into_owned();
     let dir = target.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{name}.k9s-rs-save-{}", std::process::id()));
+    let tmp = dir.join(format!(".{name}.kpilot-save-{}", std::process::id()));
     let write = || -> std::io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(text.as_bytes())?;
@@ -1044,7 +1044,7 @@ confirm = "type-name"
     #[test]
     fn empty_and_missing_are_empty_configs() {
         assert_eq!(ok(""), Config::default());
-        let dir = std::env::temp_dir().join(format!("k9s-rs-cfg-missing-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-cfg-missing-{}", std::process::id()));
         // Explicit and missing: an error.
         assert!(load(Some(&dir.join("nope.toml"))).is_err());
         // Default path, missing: empty.
@@ -1318,7 +1318,7 @@ readonly = false
 
     /// A temp dir of this test's own.
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("k9srs-config-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-config-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1494,16 +1494,17 @@ readonly = false
     }
 
     /// (length, FNV-1a) of each [`PAST_HELP`] entry, in order.
-    const PAST_HELP_PINS: [(usize, u64); 6] = [
+    const PAST_HELP_PINS: [(usize, u64); 7] = [
         (1363, 0x2616_5b3a_cc59_96f7),
         (1509, 0x3a97_de7d_79d0_3a68),
         (1534, 0x6173_438c_4510_c9f6),
         (1495, 0x18fb_06ca_fd08_856a),
         (1767, 0xd4d8_1355_2587_7d5f),
         (2119, 0xa0c1_f11c_977f_f384),
+        (2590, 0x2219_355d_89d9_e50e),
     ];
     /// (length, FNV-1a) of [`TEMPLATE`].
-    const TEMPLATE_PIN: (usize, u64) = (2590, 0x2219_355d_89d9_e50e);
+    const TEMPLATE_PIN: (usize, u64) = (2591, 0x7165_f200_6f2c_5bfb);
 
     #[test]
     fn the_template_and_every_past_help_block_are_pinned() {
@@ -1560,11 +1561,11 @@ readonly = false
 
     #[test]
     fn a_successful_save_leaves_a_failed_edit_kept_earlier() {
-        let dir = std::env::temp_dir().join(format!("k9s-rs-failed-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-failed-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
         let kept = failed_edit_path(&path);
-        assert_eq!(kept, dir.join("config.toml.k9srs-failed"));
+        assert_eq!(kept, dir.join("config.toml.kpilot-failed"));
         std::fs::write(&kept, "old edit").unwrap();
         save(&path, "skin = \"dark\"\n").unwrap();
         assert_eq!(std::fs::read_to_string(&kept).unwrap(), "old edit");

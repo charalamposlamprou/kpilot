@@ -305,7 +305,7 @@ pub trait Cluster: Send + Sync + 'static {
         force: bool,
     ) -> Result<(), ClusterError>;
 
-    /// Deletes a PVC browser helper pod k9s-rs created, with a normal grace
+    /// Deletes a PVC browser helper pod kpilot created, with a normal grace
     /// period. Unlike [`Cluster::delete`] it is allowed in read-only mode:
     /// the context may have turned read-only after the pod was made, and
     /// cleaning up must never be refused. Used only by that cleanup. A pod

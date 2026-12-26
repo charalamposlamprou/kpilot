@@ -94,7 +94,7 @@ fn the_commands_are_context_then_cluster_then_user() {
 /// exist when it runs, then edits the file (a comment) and exits `code`
 /// for a `delete-<fail>`.
 fn setup(name: &str, fail: Option<&str>) -> (PathBuf, PathBuf, Source) {
-    let dir = std::env::temp_dir().join(format!("k9srs-kcedit-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kpilot-kcedit-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -142,7 +142,7 @@ fn delete_backs_up_first_then_runs_kubectl_with_the_same_kubeconfig() {
     let (dir, file, source) = setup("ok", None);
     let r = plan(&source.read().unwrap(), "kind-local").unwrap();
     let flash = delete(&source, &r, "20261215-101500").unwrap();
-    let backup = dir.join("config.k9s-rs-20261215-101500.bak");
+    let backup = dir.join("config.kpilot-20261215-101500.bak");
     assert_eq!(
         flash,
         format!("deleted context kind-local, cluster kind-local, user kind-local (backup: {})", backup.display())
@@ -170,7 +170,7 @@ fn delete_backs_up_first_then_runs_kubectl_with_the_same_kubeconfig() {
     let r = plan(&source.read().unwrap(), "eks-a").unwrap();
     delete(&source, &r, "20261215-101500").unwrap();
     assert_eq!(backups(&dir).len(), 2);
-    assert!(dir.join("config.k9s-rs-20261215-101500-2.bak").exists());
+    assert!(dir.join("config.kpilot-20261215-101500-2.bak").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -179,7 +179,7 @@ fn a_kubectl_failure_stops_there_and_says_what_was_done() {
     let (dir, _, source) = setup("fail", Some("cluster"));
     let r = plan(&source.read().unwrap(), "kind-local").unwrap();
     let err = delete(&source, &r, "20261215-101500").unwrap_err();
-    let backup = dir.join("config.k9s-rs-20261215-101500.bak");
+    let backup = dir.join("config.kpilot-20261215-101500.bak");
     assert_eq!(
         err.message,
         format!(
@@ -275,7 +275,7 @@ fn with_kubeconfig_every_file_is_backed_up_and_passed_on() {
     assert_eq!(source.files(), [file.clone(), other.clone()]);
     let r = plan(&source.read().unwrap(), "eks-a").unwrap();
     let flash = delete(&source, &r, "20261215-101500").unwrap();
-    let (b1, b2) = (dir.join("config.k9s-rs-20261215-101500.bak"), dir.join("eks.yaml.k9s-rs-20261215-101500.bak"));
+    let (b1, b2) = (dir.join("config.kpilot-20261215-101500.bak"), dir.join("eks.yaml.kpilot-20261215-101500.bak"));
     assert!(flash.ends_with(&format!("(backup: {}, {})", b1.display(), b2.display())), "{flash}");
     let calls = calls(&dir);
     assert_eq!(calls[0], "config delete-cluster -- eks-a");
@@ -318,7 +318,7 @@ fn the_real_kubectl_leaves_the_file_as_planned() {
     assert_eq!(users, ["billing-admin", "eks-b"]);
     let contexts = sorted(after.contexts.iter().map(|c| c.name.clone()).collect());
     assert_eq!(contexts, ["billing", "odd"]);
-    let backup = dir.join("config.k9s-rs-20261215-101500.bak");
+    let backup = dir.join("config.kpilot-20261215-101500.bak");
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), KUBECONFIG);
     assert_eq!(std::fs::metadata(&backup).unwrap().permissions().mode() & 0o777, 0o600);
     std::fs::remove_dir_all(dir).unwrap();
@@ -326,7 +326,7 @@ fn the_real_kubectl_leaves_the_file_as_planned() {
 
 /// A temp HOME with `files` (name, YAML), for the real kubectl.
 fn real(name: &str, files: &[(&str, &str)]) -> Option<(PathBuf, Vec<PathBuf>, Source)> {
-    let dir = std::env::temp_dir().join(format!("k9srs-kcreal-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kpilot-kcreal-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("home")).unwrap();
     let paths: Vec<PathBuf> = files
@@ -378,8 +378,8 @@ fn the_real_kubectl_across_two_files() {
     let done = delete(&source, &r, "20261215-101500").unwrap();
     assert!(done.starts_with("deleted context other, cluster d, user v (backup: "), "{done}");
     assert!(
-        dir.join("a.yaml.k9s-rs-20261215-101500.bak").exists()
-            && dir.join("b.yaml.k9s-rs-20261215-101500.bak").exists()
+        dir.join("a.yaml.kpilot-20261215-101500.bak").exists()
+            && dir.join("b.yaml.kpilot-20261215-101500.bak").exists()
     );
     assert_eq!(std::fs::read_to_string(&paths[0]).unwrap(), a, "a untouched");
     let b_now = Kubeconfig::read_from(&paths[1]).unwrap();

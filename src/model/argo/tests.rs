@@ -370,7 +370,7 @@ fn refresh_patches_the_annotation() {
 #[test]
 fn sync_asks_for_the_target_revision_with_the_policys_prune_and_options() {
     let expected = json!({"operation": {
-        "initiatedBy": {"username": "k9s-rs"},
+        "initiatedBy": {"username": "kpilot"},
         "sync": {"revision": "HEAD", "prune": false, "syncOptions": ["CreateNamespace=true"]}
     }});
     assert_eq!(healthy().data["spec"]["source"]["targetRevision"], "HEAD", "as given");
@@ -381,7 +381,7 @@ fn sync_asks_for_the_target_revision_with_the_policys_prune_and_options() {
                "syncPolicy": {"automated": {"prune": true}, "retry": {"limit": 5, "backoff": {"duration": "5s"}}}}),
     );
     let expected = json!({"operation": {
-        "initiatedBy": {"username": "k9s-rs"},
+        "initiatedBy": {"username": "kpilot"},
         "sync": {"revision": "v1.2.0", "prune": true, "syncOptions": []},
         "retry": {"limit": 5, "backoff": {"duration": "5s"}}
     }});

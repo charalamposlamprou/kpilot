@@ -1158,7 +1158,7 @@ impl ExplainView {
 }
 
 /// "explain deployment/web · 2 findings": the explain view's title, and
-/// `k9s-rs explain`'s first line. Without findings yet (loading), just
+/// `kpilot explain`'s first line. Without findings yet (loading), just
 /// what is explained; recent evidence is not a finding and is not counted.
 pub fn explain_title(singular: &str, name: &str, findings: &[Finding]) -> String {
     let base = format!("explain {singular}/{name}");

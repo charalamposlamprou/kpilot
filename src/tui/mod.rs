@@ -171,7 +171,7 @@ fn write_title(out: &mut impl Write, tty: bool, title: &str) -> io::Result<()> {
 }
 
 /// A shell or editor is about to take the terminal: it gets the title the
-/// terminal had before k9s-rs (`saved`: that one was saved). Pushed again
+/// terminal had before kpilot (`saved`: that one was saved). Pushed again
 /// at once, so a copy stays saved: whatever title the shell sets is not
 /// what quitting restores.
 fn title_to_takeover(out: &mut impl Write, saved: bool) -> io::Result<()> {
@@ -272,7 +272,7 @@ pub fn run(
         prev(info);
     }));
     // From here on SIGINT (a `kill -INT`, or ctrl-c during a takeover, as
-    // the TUI's raw mode sends none) is k9s-rs's to handle: it quits with
+    // the TUI's raw mode sends none) is kpilot's to handle: it quits with
     // the terminal restored, but not while an editor or a shell has the
     // terminal.
     let sigint = {
@@ -376,7 +376,7 @@ async fn event_loop(
     };
     // Test hook for the terminal-restore check in scripts/: panic once the
     // first frame is on screen.
-    let panic_after_draw = std::env::var_os("K9SRS_TEST_PANIC").is_some();
+    let panic_after_draw = std::env::var_os("KPILOT_TEST_PANIC").is_some();
 
     begin(&mut exec, app.start());
     let mut res = Ok(());
@@ -387,7 +387,7 @@ async fn event_loop(
                 break;
             }
             if panic_after_draw {
-                panic!("K9SRS_TEST_PANIC is set");
+                panic!("KPILOT_TEST_PANIC is set");
             }
         }
         let Some(event) = rx.recv().await else { break };
@@ -569,7 +569,7 @@ fn config_edited(shared: &SharedConfig, path: &std::path::Path, res: Result<susp
 
 /// The exit status when the terminal goes away (its window or tab closed):
 /// a hangup's, as the SIGHUP that usually comes with it would give. The
-/// same whichever of the two k9s-rs notices first.
+/// same whichever of the two kpilot notices first.
 pub const TERMINAL_GONE: i32 = 128 + libc::SIGHUP;
 
 /// What the terminal on an fd has, as `poll` tells it.
@@ -702,11 +702,11 @@ async fn forward_interrupts(
 }
 
 /// SIGTERM and SIGHUP (a `kill`, a closed terminal) quit as SIGINT does,
-/// through the teardown that deletes helper pods, and k9s-rs then exits as
+/// through the teardown that deletes helper pods, and kpilot then exits as
 /// the signal would have made it (128 + its number, put in `ending`; the
 /// first reason to quit is kept). While a shell or an editor has the
 /// terminal the loop isn't reading events, so the helper pods are deleted
-/// here (2 s at most), the terminal is given back, and k9s-rs exits.
+/// here (2 s at most), the terminal is given back, and kpilot exits.
 async fn forward_terminations(
     mut term: tokio::signal::unix::Signal,
     mut hup: tokio::signal::unix::Signal,
@@ -895,7 +895,7 @@ impl Saver {
     }
 
     /// Records the context's namespaces and writes its entry into the state
-    /// file, keeping other contexts' (another k9s-rs may share the file).
+    /// file, keeping other contexts' (another kpilot may share the file).
     /// A failure is only logged: the app works without it.
     fn save(&mut self, context: String, remembered: Remembered) {
         self.memory.state.contexts.insert(context.clone(), remembered.clone());
@@ -3558,7 +3558,7 @@ mod tests {
         let (tx, rx) = mpsc::unbounded_channel();
         let connector: Connector = Arc::new(|_| Box::pin(async { Err(anyhow::anyhow!("no")) }));
         let memory = Memory {
-            path: Some(std::env::temp_dir().join("k9s-rs-unused-state.toml")),
+            path: Some(std::env::temp_dir().join("kpilot-unused-state.toml")),
             state: State::default(),
             update: None,
             record_version: None,
@@ -3824,26 +3824,26 @@ mod tests {
     fn titles_are_written_only_to_a_terminal() {
         let mut out = Vec::new();
         write_title_op(&mut out, false, PUSH_TITLE).unwrap();
-        write_title(&mut out, false, "k9s-rs: kind/shop").unwrap();
+        write_title(&mut out, false, "kpilot: kind/shop").unwrap();
         write_title_op(&mut out, false, POP_TITLE).unwrap();
         assert!(out.is_empty());
         write_title_op(&mut out, true, PUSH_TITLE).unwrap();
-        write_title(&mut out, true, "k9s-rs: kind/shop").unwrap();
+        write_title(&mut out, true, "kpilot: kind/shop").unwrap();
         write_title_op(&mut out, true, POP_TITLE).unwrap();
         let out = String::from_utf8(out).unwrap();
         assert!(out.starts_with("\x1b[22;0t") && out.ends_with("\x1b[23;0t"), "{out:?}");
-        assert!(out.contains("k9s-rs: kind/shop"), "{out:?}");
+        assert!(out.contains("kpilot: kind/shop"), "{out:?}");
     }
 
     #[test]
     fn a_title_never_carries_control_characters() {
         let mut out = Vec::new();
-        write_title(&mut out, true, "k9s-rs: evil\x07\x1b]0;pwned\x1b\\/shop\n").unwrap();
+        write_title(&mut out, true, "kpilot: evil\x07\x1b]0;pwned\x1b\\/shop\n").unwrap();
         let out = String::from_utf8(out).unwrap();
         // One escape to start the sequence, one BEL to end it: none from the name.
         assert_eq!(out.matches('\x1b').count(), 1, "{out:?}");
         assert_eq!(out.matches('\x07').count(), 1, "{out:?}");
-        assert!(out.contains("k9s-rs: evil]0;pwned\\/shop"), "{out:?}");
+        assert!(out.contains("kpilot: evil]0;pwned\\/shop"), "{out:?}");
     }
 
     #[test]
@@ -3854,28 +3854,28 @@ mod tests {
         title_to_takeover(&mut out, true).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), format!("{POP_TITLE}{PUSH_TITLE}"));
         let mut out = Vec::new();
-        title_from_takeover(&mut out, true, Some("k9s-rs: kind/shop")).unwrap();
+        title_from_takeover(&mut out, true, Some("kpilot: kind/shop")).unwrap();
         let out = String::from_utf8(out).unwrap();
         assert!(!out.contains(PUSH_TITLE) && !out.contains(POP_TITLE), "only ours again: {out:?}");
-        assert!(out.contains("k9s-rs: kind/shop"), "{out:?}");
+        assert!(out.contains("kpilot: kind/shop"), "{out:?}");
         // Off a terminal, or with no title saved: nothing.
         let mut out = Vec::new();
         title_to_takeover(&mut out, false).unwrap();
-        title_from_takeover(&mut out, false, Some("k9s-rs: kind/shop")).unwrap();
+        title_from_takeover(&mut out, false, Some("kpilot: kind/shop")).unwrap();
         assert!(out.is_empty());
     }
 
     #[test]
     fn the_last_title_is_remembered_for_after_a_takeover() {
         let (mut exec, _rx) = executor(Arc::new(FakeCluster::new()));
-        exec.run(Effect::SetTitle("k9s-rs: x/y".into()));
-        assert_eq!(exec.title.as_deref(), Some("k9s-rs: x/y"));
+        exec.run(Effect::SetTitle("kpilot: x/y".into()));
+        assert_eq!(exec.title.as_deref(), Some("kpilot: x/y"));
     }
 
     #[test]
     fn a_title_effect_off_a_terminal_writes_nothing() {
         let (mut exec, _rx) = executor(Arc::new(FakeCluster::new()));
-        exec.run(Effect::SetTitle("k9s-rs: x/y".into()));
+        exec.run(Effect::SetTitle("kpilot: x/y".into()));
     }
 
     fn start_forward(local: u16) -> Effect {
@@ -4136,7 +4136,7 @@ mod tests {
     }
 
     fn temp_state(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("k9s-rs-exec-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("kpilot-exec-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d.join("state.toml")
     }
@@ -4210,7 +4210,7 @@ mod tests {
     #[tokio::test]
     async fn another_copys_context_survives_our_save() {
         let path = temp_state("shared");
-        // We loaded an empty file; another k9s-rs then saved its context.
+        // We loaded an empty file; another kpilot then saved its context.
         let (mut exec, _rx) = executor(Arc::new(FakeCluster::new()));
         exec.saver = test_saver(Some(path.clone()), State::default());
         let theirs = Remembered { favorites: vec!["payments".into()], namespace: Some("payments".into()) };
@@ -4668,7 +4668,7 @@ mod tests {
     /// one-thread runtime, timers still fire meanwhile.
     #[tokio::test(flavor = "current_thread")]
     async fn the_kube_connector_runs_the_plugin_off_the_runtime() {
-        let dir = std::env::temp_dir().join(format!("k9srs-connector-blocking-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-connector-blocking-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let aws = crate::cluster::exec::tests::script(
@@ -5102,7 +5102,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_real_kubeconfig_that_moves_the_server_is_followed() {
-        let dir = std::env::temp_dir().join(format!("k9srs-follow-exec-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-follow-exec-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let kubeconfig = dir.join("kubeconfig");
         let file = |port: u16| {
@@ -5180,7 +5180,7 @@ mod tests {
     /// the context with the line, and nothing but the plugin ever runs.
     #[tokio::test]
     async fn startup_with_a_failing_plugin_opens_the_tui_on_its_context_with_the_line() {
-        let dir = std::env::temp_dir().join(format!("k9srs-startup-fails-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-startup-fails-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let body = "echo \"$*\" >> \"$(dirname \"$0\")/runs\"\n\
@@ -5229,7 +5229,7 @@ mod tests {
     /// between two reads shows it the second time.
     #[tokio::test]
     async fn reading_the_contexts_again_sees_a_context_added_in_between() {
-        let dir = std::env::temp_dir().join(format!("k9srs-ctx-reread-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-ctx-reread-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let entry = |n: &str| format!("  - name: {n}\n    context: {{ cluster: {n}, user: {n} }}\n");
@@ -5283,7 +5283,7 @@ mod tests {
     /// what remains, pairs and all.
     #[tokio::test]
     async fn a_context_delete_plans_runs_kubectl_and_reads_what_remains() {
-        let dir = std::env::temp_dir().join(format!("k9srs-ctx-delete-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-ctx-delete-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -5363,7 +5363,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_connector_reads_the_config_as_it_is_now() {
-        let dir = std::env::temp_dir().join(format!("k9srs-connector-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-connector-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let kubeconfig = dir.join("kubeconfig");
         // Nothing listens on port 1: a write that isn't refused fails fast.

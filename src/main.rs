@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use clap::{CommandFactory, Parser};
+use clap::Parser;
 
 use kpilot::app::{App, ServerVersion, StartView, alias_warnings};
 use kpilot::cli::{Args, ExplainArgs, Sub};
@@ -31,13 +31,13 @@ fn main() -> Result<()> {
     let args = Args::parse();
     // Before logging and the kubeconfig: it needs neither.
     if let Some(Sub::Completion { shell }) = args.command {
-        clap_complete::generate(shell, &mut Args::command(), "k9s-rs", &mut io::stdout());
+        kpilot::cli::completion(shell, &mut io::stdout());
         return Ok(());
     }
     // Never the TUI: its own exit status (0, 1, 2).
     if let Some(Sub::Explain(explain)) = &args.command {
         let code = explain_command(&args, explain).unwrap_or_else(|e| {
-            eprintln!("k9s-rs: {e:#}");
+            eprintln!("kpilot: {e:#}");
             2
         });
         std::process::exit(code);
@@ -50,7 +50,7 @@ fn main() -> Result<()> {
         Ok(c) => c,
         Err(e) => {
             let path = config::config_path(args.config.as_deref()).unwrap_or_default();
-            eprintln!("k9s-rs: config {}: {e}", path.display());
+            eprintln!("kpilot: config {}: {e}", path.display());
             std::process::exit(1);
         }
     };
@@ -84,7 +84,7 @@ fn main() -> Result<()> {
     let start = startup(&contexts, args.context.as_deref(), force_picker)?;
     // After the kubeconfig, so its problems are reported even without one.
     if !io::stdout().is_terminal() || !io::stdin().is_terminal() {
-        bail!("k9s-rs needs an interactive terminal");
+        bail!("kpilot needs an interactive terminal");
     }
     // Before the TUI, so the reply never reaches the key reader; once, as
     // the background doesn't change with the context. The kubeconfig is
@@ -174,7 +174,7 @@ fn main() -> Result<()> {
     }
 }
 
-/// `k9s-rs explain`: connects as the TUI would, read-only, and prints the
+/// `kpilot explain`: connects as the TUI would, read-only, and prints the
 /// reports; the exit status says whether there were findings. A credential
 /// plugin runs quietly, and never logs in: its failure is told as the TUI
 /// tells it, with exit status 2.
@@ -234,7 +234,7 @@ fn explain_command(args: &Args, explain: &ExplainArgs) -> Result<i32> {
     let colour = use_colour(explain.color, tty, no_color);
     let outcome = rt.block_on(explain_cli::run(&cluster, &req, width, colour, now, &mut io::stdout().lock()));
     for e in &outcome.errors {
-        eprintln!("k9s-rs: explain {e}");
+        eprintln!("kpilot: explain {e}");
     }
     rt.shutdown_timeout(Duration::from_millis(200));
     Ok(outcome.exit_code())

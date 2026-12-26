@@ -1,5 +1,5 @@
 //! The TUI under a pty whose other side closes, as when its terminal tab
-//! or window is closed: k9s-rs notices, quits through its teardown, and
+//! or window is closed: kpilot notices, quits through its teardown, and
 //! doesn't spin meanwhile. SIGTERM and SIGHUP quit too, with the terminal
 //! gone or not. A kubeconfig pointing at a closed port, temp dirs only:
 //! never the user's kubeconfig or state.
@@ -40,10 +40,10 @@ fn set_cloexec(fd: RawFd) {
     unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
 }
 
-/// Starts k9s-rs read-only in a fresh pty, as its session's terminal, and
+/// Starts kpilot read-only in a fresh pty, as its session's terminal, and
 /// waits for its screen.
 fn start(name: &str) -> Tui {
-    let dir = std::env::temp_dir().join(format!("k9srs-tty-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kpilot-tty-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let kubeconfig = dir.join("kubeconfig");
@@ -207,7 +207,7 @@ impl Tui {
 }
 
 impl Drop for Tui {
-    /// A failed test leaves no k9s-rs behind.
+    /// A failed test leaves no kpilot behind.
     fn drop(&mut self) {
         if !self.reaped {
             let _ = self.child.kill();

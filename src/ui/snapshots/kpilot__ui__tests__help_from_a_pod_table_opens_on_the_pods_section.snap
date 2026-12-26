@@ -1,8 +1,9 @@
 ---
 source: src/ui/tests.rs
+assertion_line: 1800
 expression: screen
 ---
-" dev ╭ keys · k9s-rs 10.10.10 (/ search, ] [ sections, j k scroll, esc to close) ──────────────────────────────────╮live"
+" dev ╭ keys · kpilot 10.10.10 (/ search, ] [ sections, j k scroll, esc to close) ──────────────────────────────────╮live"
 "╭ pod│ Pods                                                                                                        │───╮"
 "│NAME│            enter  open: pods of a workload, namespace or node, containers of a pod, logs of a container     │   │"
 "▌web-│                y  YAML                                                                                      │   │"

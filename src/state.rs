@@ -1,4 +1,4 @@
-//! What k9s-rs remembers between runs: per context, the namespaces on the
+//! What kpilot remembers between runs: per context, the namespaces on the
 //! 1-9 keys and the last one used. Our own TOML, in
 //! `$XDG_STATE_HOME/kpilot/state.toml`.
 //!
@@ -121,7 +121,7 @@ fn with_suffix(path: &Path, ext: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// `<path>.lock`: held by the copy of k9s-rs that is saving.
+/// `<path>.lock`: held by the copy of kpilot that is saving.
 pub(crate) fn lock_path(path: &Path) -> PathBuf {
     with_suffix(path, ".lock")
 }
@@ -132,7 +132,7 @@ fn backup_path(path: &Path) -> PathBuf {
 }
 
 /// Sets `context`'s entry in the state file at `path`, keeping the others:
-/// another k9s-rs may have saved its own context since we loaded. Under a
+/// another kpilot may have saved its own context since we loaded. Under a
 /// lock file, re-reads the file, replaces that one entry, and writes it
 /// atomically (a temp file in the same directory, then a rename), so a
 /// crash never leaves half a file. Blocks for up to about a second if
@@ -248,7 +248,7 @@ impl Lock {
                 continue;
             }
             if start.elapsed() >= wait {
-                return Err(format!("{} is locked by another k9s-rs; not saved this time", path.display()));
+                return Err(format!("{} is locked by another kpilot; not saved this time", path.display()));
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -266,7 +266,7 @@ mod tests {
     use super::*;
 
     fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("k9s-rs-state-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("kpilot-state-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

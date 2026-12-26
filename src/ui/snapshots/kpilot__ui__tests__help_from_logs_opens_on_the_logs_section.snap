@@ -1,8 +1,9 @@
 ---
 source: src/ui/tests.rs
+assertion_line: 1811
 expression: screen
 ---
-" dev   shop  ╭ keys · k9s-rs 10.10.10 (/ search, ] [ sections, j k scroll, esc to close) ─────────────────╮       ● live"
+" dev   shop  ╭ keys · kpilot 10.10.10 (/ search, ] [ sections, j k scroll, esc to close) ─────────────────╮       ● live"
 "╭ logs shop/w│ Logs                                                                                       │────────────╮"
 "│waiting for │                /  filter the lines                                                         │            │"
 "│            │                !  only warnings and errors (with / too)                                    │            │"

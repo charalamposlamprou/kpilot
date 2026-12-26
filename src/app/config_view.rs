@@ -224,7 +224,7 @@ impl App {
         }
         lines.push(format!("context  {context}"));
         if let Some(v) = &self.newer_release {
-            lines.push(format!("newer release: {v} — brew upgrade k9s-rs"));
+            lines.push(format!("newer release: {v} — brew upgrade kpilot"));
         }
         if self.config.old_badge_keys {
             lines.push("badge and badge_color are no longer used; you can remove them".into());

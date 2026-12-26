@@ -1,5 +1,5 @@
-//! Whether a newer k9s-rs is out: at most once a day, in the background,
-//! k9s-rs asks GitHub for the latest release, and remembers the answer in
+//! Whether a newer kpilot is out: at most once a day, in the background,
+//! kpilot asks GitHub for the latest release, and remembers the answer in
 //! `update.toml` beside `state.toml`, so the notice shows at once on the
 //! next start. Every failure (offline, rate-limited, an odd answer) is
 //! silent: logged at debug level, and the notice simply doesn't show.
@@ -18,7 +18,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::app::AppEvent;
 
 /// The latest release, as GitHub's API tells it.
-pub const LATEST_URL: &str = "https://api.github.com/repos/charalamposlamprou/k9s-rs/releases/latest";
+pub const LATEST_URL: &str = "https://api.github.com/repos/charalamposlamprou/kpilot/releases/latest";
 /// Set (to anything) to never check.
 pub const OPT_OUT_ENV: &str = "KPILOT_NO_UPDATE_CHECK";
 /// The name k9s-rs used; still honoured.
@@ -86,7 +86,7 @@ pub fn parse_release(body: &[u8]) -> Option<String> {
     (!r.draft && !r.prerelease).then_some(r.tag_name)
 }
 
-/// Whether the user lets k9s-rs ask: the config, the environment, and a
+/// Whether the user lets kpilot ask: the config, the environment, and a
 /// terminal to show the answer on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Allowed {
@@ -301,7 +301,7 @@ where
 
     let client: Client<_, Empty<Bytes>> = Client::builder(TokioExecutor::new()).build(connector);
     let req = hyper::Request::get(dst)
-        .header(USER_AGENT, format!("k9s-rs/{current}"))
+        .header(USER_AGENT, format!("kpilot/{current}"))
         .header(ACCEPT, "application/vnd.github+json")
         .body(Empty::new())
         .map_err(|e| e.to_string())?;
@@ -470,7 +470,7 @@ mod tests {
 
     #[test]
     fn the_state_round_trips_beside_state_toml() {
-        let dir = std::env::temp_dir().join(format!("k9s-rs-update-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-update-{}", std::process::id()));
         let path = update_path(&dir.join("state.toml"));
         assert_eq!(path, dir.join("update.toml"));
         assert_eq!(load(&path), UpdateState::default(), "missing");

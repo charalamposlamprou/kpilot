@@ -1,5 +1,5 @@
 //! Deleting a context (or a cluster + user pair) from the kubeconfig, on
-//! `ctrl-d` in `:ctx`: the only place k9s-rs writes the kubeconfig, and
+//! `ctrl-d` in `:ctx`: the only place kpilot writes the kubeconfig, and
 //! only by `kubectl config delete-*`, after a backup of every file in use.
 //!
 //! What goes is planned from the file as it is ([`plan`]), shown in the
@@ -19,7 +19,7 @@ use kube::config::Kubeconfig;
 pub const KUBECTL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the confirm says when the context is the current one.
-pub const CURRENT_NOTE: &str = "this is the current context; k9s-rs stays connected until you switch";
+pub const CURRENT_NOTE: &str = "this is the current context; kpilot stays connected until you switch";
 
 /// What deleting a picker row removes from the kubeconfig.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,7 +115,7 @@ impl From<&str> for Failed {
 }
 
 /// What deleting `name` removes, from the kubeconfig as the file has it
-/// (without k9s-rs's pairs): a context, with its cluster and its user only
+/// (without kpilot's pairs): a context, with its cluster and its user only
 /// if no other context uses them (nor a pair, a cluster with a user of its
 /// name that no context uses); or a pair's cluster, and its user unless a
 /// context uses it. Never an entry the file doesn't have.
@@ -134,7 +134,7 @@ pub fn plan(kubeconfig: &Kubeconfig, name: &str) -> Result<Removal, String> {
             Some(c.name.as_str()) != skip && c.context.as_ref().is_some_and(|c| c.user.as_deref() == Some(user))
         })
     };
-    // A pair k9s-rs lists (or would, without `skip`): it holds its cluster
+    // A pair kpilot lists (or would, without `skip`): it holds its cluster
     // and its user too.
     let paired = |cluster: &str, skip: Option<&str>| {
         has_cluster(cluster)
@@ -171,7 +171,7 @@ pub fn plan(kubeconfig: &Kubeconfig, name: &str) -> Result<Removal, String> {
 pub struct Source {
     /// `--kubeconfig`.
     pub path: Option<PathBuf>,
-    /// `KUBECONFIG`, as k9s-rs was started with it.
+    /// `KUBECONFIG`, as kpilot was started with it.
     pub env: Option<OsString>,
     pub home: Option<PathBuf>,
     /// The `kubectl` to run: looked up on `search_path` (else `PATH`)
@@ -183,7 +183,7 @@ pub struct Source {
 }
 
 impl Source {
-    /// As k9s-rs was started: `--kubeconfig`, its environment.
+    /// As kpilot was started: `--kubeconfig`, its environment.
     pub fn from_env(path: Option<PathBuf>) -> Self {
         Self {
             path,
@@ -289,7 +289,7 @@ fn executable(p: &Path) -> bool {
 }
 
 /// Deletes what `confirmed` lists: if the kubeconfig still plans the same,
-/// backs up every file in use (`<name>.k9s-rs-<stamp>.bak`, mode 0600),
+/// backs up every file in use (`<name>.kpilot-<stamp>.bak`, mode 0600),
 /// then runs `kubectl config delete-*` for each entry, stopping at the
 /// first failure. What it says is the flash: `Ok` (`deleted … (backup:
 /// …)`) or [`Failed`] (`kubectl …: …`, with what was done already, or why
@@ -365,7 +365,7 @@ fn run(mut cmd: Command, what: &str, timeout: Duration) -> Result<(), String> {
     Err(format!("{what}: {}", line.unwrap_or_else(|| format!("exited with {status}"))))
 }
 
-/// A copy of `file` beside it, `<name>.k9s-rs-<stamp>.bak`, readable by
+/// A copy of `file` beside it, `<name>.kpilot-<stamp>.bak`, readable by
 /// the owner only; never over an existing one.
 fn backup(file: &Path, stamp: &str) -> std::io::Result<PathBuf> {
     let data = std::fs::read(file)?;
@@ -373,7 +373,7 @@ fn backup(file: &Path, stamp: &str) -> std::io::Result<PathBuf> {
     let dir = file.parent().unwrap_or(Path::new("."));
     for n in 1.. {
         let suffix = if n == 1 { String::new() } else { format!("-{n}") };
-        let path = dir.join(format!("{name}.k9s-rs-{stamp}{suffix}.bak"));
+        let path = dir.join(format!("{name}.kpilot-{stamp}{suffix}.bak"));
         let mut out = match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             other => other?,

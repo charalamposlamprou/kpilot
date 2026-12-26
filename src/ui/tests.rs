@@ -640,7 +640,7 @@ fn help_lists_the_views_keys() {
     keys(&mut app, "?");
     let screen = render_at(&mut app, 120, 70);
     assert!(
-        screen.contains("keys · k9s-rs 10.10.10 (/ search, ] [ sections, esc to close)")
+        screen.contains("keys · kpilot 10.10.10 (/ search, ] [ sections, esc to close)")
             && screen.contains("describe")
             && screen.contains("sort by name"),
         "{screen}"
@@ -1794,7 +1794,7 @@ fn help_from_a_pod_table_opens_on_the_pods_section() {
     pods(&mut app, &[("shop", "web-1", 45)]);
     keys(&mut app, "?");
     let screen = help_screen(&mut app);
-    let first = screen.lines().find(|l| l.contains("keys · k9s-rs")).map(|_| ()).and(screen.lines().nth(1));
+    let first = screen.lines().find(|l| l.contains("keys · kpilot")).map(|_| ()).and(screen.lines().nth(1));
     assert!(first.is_some_and(|l| l.contains("Pods")), "{screen}");
     assert!(!screen.contains("drain") && !screen.contains("trigger"), "only this view's keys: {screen}");
     insta::assert_snapshot!(screen);
@@ -2572,7 +2572,7 @@ fn header_for_kind_at_120_columns() {
     assert!(first.starts_with("\" dev   shop "), "{first}");
     assert!(first.ends_with(" ● live  k8s 1.35\""), "{first}");
     // kind-dev's user and cluster are the context: nothing repeats.
-    assert!(!first.contains("user") && !first.contains("cluster") && !first.contains("k9s-rs"), "{first}");
+    assert!(!first.contains("user") && !first.contains("cluster") && !first.contains("kpilot"), "{first}");
     insta::assert_snapshot!(first);
 }
 
@@ -2879,14 +2879,14 @@ fn an_overlay_keeps_the_newer_release() {
     press(&mut app, KeyCode::Esc);
     keys(&mut app, "?");
     let screen = render_at(&mut app, 120, 40);
-    assert!(screen.contains("keys · k9s-rs 10.10.10 → v10.11.0 ("), "{screen}");
+    assert!(screen.contains("keys · kpilot 10.10.10 → v10.11.0 ("), "{screen}");
 }
 
 #[test]
 fn the_help_title_carries_the_version() {
     let mut app = app("shop", false);
     keys(&mut app, "?");
-    assert!(render_at(&mut app, 120, 40).contains("keys · k9s-rs 10.10.10 ("));
+    assert!(render_at(&mut app, 120, 40).contains("keys · kpilot 10.10.10 ("));
 }
 
 #[test]
@@ -3226,7 +3226,7 @@ fn a_narrow_help_title_drops_the_version_before_esc_to_close() {
     }
     let mut app = app("shop", false);
     keys(&mut app, "?");
-    assert!(render_at(&mut app, 120, 24).contains("k9s-rs 10.10.10"));
+    assert!(render_at(&mut app, 120, 24).contains("kpilot 10.10.10"));
 }
 
 #[test]
@@ -3237,7 +3237,7 @@ fn the_config_view_lists_each_setting_with_its_source() {
     )
     .unwrap()
     .0;
-    app.config_path = Some("/home/me/.config/k9s-rs/config.toml".into());
+    app.config_path = Some("/home/me/.config/kpilot/config.toml".into());
     app.config_exists = true;
     keys(&mut app, ":config\n");
     insta::assert_snapshot!(render_at(&mut app, 100, 30));
