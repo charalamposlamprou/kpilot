@@ -7,7 +7,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Widget;
+use ratatui::widgets::{Block, BorderType, Widget};
 use unicode_width::UnicodeWidthStr;
 
 use super::theme;
@@ -20,7 +20,8 @@ use crate::model::row::Health;
 
 /// Between tiles in a row.
 const GAP: u16 = 2;
-/// A tile is never narrower: `Deployments 120` and a short bar.
+/// A tile, border included, is never narrower: `Deployments 120` nearly
+/// fits inside. Three to a row at 80 columns, as before the borders.
 const MIN_TILE: u16 = 24;
 /// The widest a warning's reason or object column gets.
 const REASON_MAX: usize = 28;
@@ -170,7 +171,7 @@ fn bar(t: &Tally, w: usize) -> Vec<Span<'static>> {
     } else {
         cells[big] += w - sum;
     }
-    parts.iter().zip(cells).map(|((_, style), n)| Span::styled("▇".repeat(n), *style)).collect()
+    parts.iter().zip(cells).map(|((_, style), n)| Span::styled("━".repeat(n), *style)).collect()
 }
 
 /// The counts by health: `✓171 ◐4 ✗3 ●4`, the ones there are.
@@ -245,50 +246,85 @@ fn extras(kind: TileKind, t: &Tally, width: usize) -> Vec<Span<'static>> {
     spans
 }
 
-/// The lines a tile has something on: its title, its counts by health
+/// The lines a tile takes: its border, its title, its counts by health
 /// and its breakdown, the ones there are.
 fn tile_lines(kind: TileKind, state: &TileState) -> u16 {
     match state {
         TileState::Ready(t) if t.total > 0 => {
-            1 + u16::from(!counts(t).is_empty()) + u16::from(!extras(kind, t, usize::MAX).is_empty())
+            1 + u16::from(!counts(t).is_empty()) + u16::from(!extras(kind, t, usize::MAX).is_empty()) + 2
         }
-        _ => 1,
+        _ => 1 + 2,
     }
 }
 
-/// One tile at `area`: its title with the total and a bar, its counts by
-/// health, its breakdown (as many of these lines as `area` has).
-fn tile(buf: &mut Buffer, area: Rect, pulse: &PulseTile, state: &TileState, now: i64) {
+/// One tile in `area`, border included: the border (the accent when it is
+/// `focused`), the kind left and the total right with the bar between,
+/// its counts by health, its breakdown (as many of these lines as fit).
+fn tile(buf: &mut Buffer, area: Rect, pulse: &PulseTile, state: &TileState, now: i64, focused: bool) {
     let (kind, health) = (pulse.kind, &pulse.feed.health);
-    let w = area.width as usize;
-    let mut title = vec![Span::styled(pulse.title(), theme::header()), Span::raw(" ")];
-    match state {
-        TileState::Loading => title.push(Span::styled("…", theme::label())),
-        TileState::Forbidden => title.push(Span::styled("no access", theme::label())),
-        TileState::Ready(t) if t.total == 0 => title.push(Span::styled("0", theme::label())),
-        TileState::Ready(t) => title.push(Span::styled(t.total.to_string(), theme::value())),
+    let border = if focused { theme::focus() } else { theme::border() };
+    let block = Block::bordered().border_type(BorderType::Rounded).border_style(border);
+    let inner = block.inner(area);
+    block.render(area, buf);
+    if inner.width == 0 || inner.height == 0 {
+        return;
     }
+    let w = inner.width as usize;
+    let mut left = vec![Span::styled(pulse.title(), theme::header())];
+    let total = match state {
+        TileState::Loading => Span::styled("…", theme::label()),
+        TileState::Forbidden => Span::styled("no access", theme::label()),
+        TileState::Ready(t) if t.total == 0 => Span::styled("0", theme::label()),
+        TileState::Ready(t) => Span::styled(t.total.to_string(), theme::value()),
+    };
     // The tables' stale marker: the rows stay, the watch retries.
     if let WatchHealth::Reconnecting { since, .. } = health {
         let mut b = AgeBuf::default();
-        title.push(Span::styled(format!(" ⟳ {}", age::format(*since, now, &mut b)), theme::warn()));
+        left.push(Span::styled(format!(" ⟳ {}", age::format(*since, now, &mut b)), theme::warn()));
     }
+    let used: usize = left.iter().map(|s| s.content.width()).sum::<usize>() + total.content.width();
     let TileState::Ready(t) = state else {
-        put(buf, area.x, area.y, area.width, title);
+        put_title(buf, inner, left, total, used, Vec::new());
         return;
     };
-    let used: usize = title.iter().map(|s| s.content.width()).sum();
-    if t.total > 0 && used + 4 <= w {
-        title.push(Span::raw(" "));
-        title.extend(bar(t, w - used - 1));
+    // Room for the bar between the two, a cell of air on each side.
+    let bar = if t.total > 0 && used + 2 + 4 <= w { bar(t, w - used - 2) } else { Vec::new() };
+    put_title(buf, inner, left, total, used, bar);
+    if inner.height > 1 {
+        put(buf, inner.x, inner.y + 1, inner.width, counts(t));
     }
-    put(buf, area.x, area.y, area.width, title);
-    if area.height > 1 {
-        put(buf, area.x, area.y + 1, area.width, counts(t));
+    if inner.height > 2 {
+        put(buf, inner.x, inner.y + 2, inner.width, extras(kind, t, w));
     }
-    if area.height > 2 {
-        put(buf, area.x, area.y + 2, area.width, extras(kind, t, area.width as usize));
+}
+
+/// The title line: `left`, the bar, then `total` flush right.
+fn put_title(
+    buf: &mut Buffer,
+    inner: Rect,
+    mut left: Vec<Span<'static>>,
+    total: Span<'static>,
+    used: usize,
+    bar: Vec<Span<'static>>,
+) {
+    let w = inner.width as usize;
+    if used >= w {
+        left.push(Span::raw(" "));
+        left.push(total);
+        put(buf, inner.x, inner.y, inner.width, left);
+        return;
     }
+    let bar_w: usize = bar.iter().map(|s| s.content.width()).sum();
+    let gap = w - used - bar_w;
+    if bar.is_empty() {
+        left.push(Span::raw(" ".repeat(gap)));
+    } else {
+        left.push(Span::raw(" "));
+        left.extend(bar);
+        left.push(Span::raw(" ".repeat(gap - 1)));
+    }
+    left.push(total);
+    put(buf, inner.x, inner.y, inner.width, left);
 }
 
 /// The warnings' header: `Warnings (last hour)` and how many, or why none.
@@ -396,7 +432,8 @@ fn warnings(buf: &mut Buffer, area: Rect, view: &PulsesView, list: &[Warning], r
         let mut b = AgeBuf::default();
         ages.push(age::format(w.last_seen, now, &mut b).to_owned());
     }
-    let width = area.width as usize;
+    // `▲ ` before every row.
+    let width = (area.width as usize).saturating_sub(2);
     let age_w = ages.iter().map(|a| a.width()).max().unwrap_or(0);
     let reason_w = reasons.iter().map(|(r, t)| r.width() + t.width()).max().unwrap_or(0).min(REASON_MAX);
     let mut object_w = objects.iter().map(|o| o.width()).max().unwrap_or(0).min(OBJECT_MAX);
@@ -415,7 +452,7 @@ fn warnings(buf: &mut Buffer, area: Rect, view: &PulsesView, list: &[Warning], r
         }
         let head_w: usize = head.iter().map(|s| s.content.width()).sum();
         let pad = |n: usize| " ".repeat(n);
-        let mut spans = Vec::new();
+        let mut spans = vec![Span::styled("▲ ", pick(theme::warn()))];
         if head_w > reason_w {
             spans.push(Span::styled(fit(&format!("{r}{times}"), reason_w), pick(theme::warn_text())));
         } else {
@@ -501,12 +538,13 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut PulsesView, now: i64, metri
         }
         let x = inner.x + col * (tile_w + GAP);
         let rect = Rect { x, y: ty, width: tile_w, height: heights[row].min(bottom - ty) };
-        tile(buf, rect, t, state, now);
-        if view.focus == PulseFocus::Tile(i) {
-            buf.set_style(rect, theme::cursor_tint(Style::new()));
-            for dy in 0..rect.height {
-                buf.set_string(x - 1, ty + dy, "▌", theme::cursor_bar());
-            }
+        let focused = view.focus == PulseFocus::Tile(i);
+        tile(buf, rect, t, state, now, focused);
+        if focused {
+            // The tint stays inside the border; the border is the signal.
+            let inside =
+                Rect { x: x + 1, y: ty + 1, width: tile_w.saturating_sub(2), height: rect.height.saturating_sub(2) };
+            buf.set_style(inside, theme::cursor_tint(Style::new()));
         }
     }
     y = top - row_gap + 1;

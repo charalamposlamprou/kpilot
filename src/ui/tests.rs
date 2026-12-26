@@ -5979,6 +5979,16 @@ mod pulses {
         panic!("no {text:?} in\n{}", screen_text(buf))
     }
 
+    /// Whether a tile row reads `kind` at the left edge and `total` at the right.
+    fn has_tile(screen: &str, kind: &str, total: &str) -> bool {
+        screen.lines().any(|l| {
+            l.find(&format!("│{kind}")).is_some_and(|i| {
+                let rest = &l[i + '│'.len_utf8()..];
+                rest.split('│').next().is_some_and(|cell| cell.trim_end().ends_with(total))
+            })
+        })
+    }
+
     #[test]
     fn a_mixed_cluster_at_120_by_40() {
         let mut app = mixed();
@@ -5987,14 +5997,61 @@ mod pulses {
         assert!(screen.contains("2 failing · 3 progressing · 1 node not ready"), "{screen}");
         assert!(screen.contains("(Rollouts still loading…)"), "the tile still loading is named: {screen}");
         let at = |s: &str| screen.find(s).unwrap_or_else(|| panic!("{s}: {screen}"));
-        assert!(at("Nodes 4") < at("Pods 10") && at("Pods 10") < at("Deployments 3"));
-        assert!(at("StatefulSets 0") < at("Argo CD apps no access") && at("Argo CD apps") < at("Rollouts …"));
+        assert!(at("│Nodes") < at("│Pods") && at("│Pods") < at("│Deployments"));
+        assert!(at("│StatefulSets") < at("│Argo CD apps") && at("│Argo CD apps") < at("│Rollouts"));
+        for (kind, total) in [("Nodes", "4"), ("Pods", "10"), ("Deployments", "3"), ("StatefulSets", "0")] {
+            assert!(has_tile(&screen, kind, total), "{kind} {total}: {screen}");
+        }
+        assert!(has_tile(&screen, "Argo CD apps", "no access") && has_tile(&screen, "Rollouts", "…"), "{screen}");
         assert!(screen.contains("CPU 42% MEM 54%"), "{screen}");
         assert!(screen.contains("busiest CPU node-a 90% · MEM node-b 88%"), "{screen}");
         assert!(screen.contains("BackOff ×12") && screen.contains("pod/apps/api-crash"), "{screen}");
         assert!(!screen.contains("×1 ") && screen.contains("node/node-d"), "{screen}");
         assert!(!screen.contains("node/default"), "a cluster-scoped object has no namespace: {screen}");
         insta::assert_snapshot!(screen);
+    }
+
+    #[test]
+    fn pulses_tiles_have_their_own_borders() {
+        let mut app = mixed();
+        let buf = buffer(&mut app, 120, 40);
+        // Tile corners, below the main block's own on the top row.
+        let corners: Vec<(u16, u16)> = (1..buf.area.height)
+            .flat_map(|y| (0..buf.area.width).map(move |x| (x, y)))
+            .filter(|&(x, y)| x > 0 && buf[(x, y)].symbol() == "╭")
+            .collect();
+        assert!(corners.len() >= 8, "a corner per tile: {}", screen_text(&buf));
+        let focused = corners[0];
+        assert_eq!(buf[focused].fg, theme::focus().fg.unwrap(), "the focused tile is in the accent");
+        for &c in &corners[1..] {
+            assert_eq!(buf[c].fg, theme::border().fg.unwrap(), "the others are not: {c:?}");
+        }
+        // Kind left, count right, on one row inside the border.
+        let row: String = (0..buf.area.width).map(|x| buf[(x, focused.1 + 1)].symbol()).collect();
+        let tile: String = row.chars().skip(focused.0 as usize).collect();
+        assert!(tile.starts_with("│Nodes") && tile.contains("4│"), "{tile:?}");
+        assert!(!tile.contains("Nodes 4"), "the total is at the right edge: {tile:?}");
+    }
+
+    #[test]
+    fn pulses_warnings_start_with_a_triangle() {
+        let mut app = mixed();
+        let screen = render_at(&mut app, 120, 40);
+        let header = screen.lines().position(|l| l.contains("Warnings (last hour)")).unwrap();
+        let first = screen.lines().nth(header + 1).unwrap();
+        assert!(first.trim_start_matches(['"', '│']).starts_with("▲ BackOff"), "{first:?}");
+    }
+
+    #[test]
+    fn pulses_tiles_still_wrap_at_80_columns() {
+        let mut app = mixed();
+        let buf = buffer(&mut app, 80, 40);
+        let per_row = view(&mut app).per_row;
+        assert!((1..=3).contains(&per_row), "{per_row}");
+        let screen = screen_text(&buf);
+        assert!(screen.contains("Nodes") && screen.contains("Pods"), "{screen}");
+        let tops = (1..buf.area.height).filter(|&y| buf[(1, y)].symbol() == "╭").count();
+        assert!(tops >= 2, "tiles wrap into rows: {screen}");
     }
 
     #[test]
@@ -6007,8 +6064,8 @@ mod pulses {
         assert_eq!(buf[(x, y)].fg, theme::health_style(Health::Warn).fg.unwrap());
         let (x, y) = find(&buf, "no access");
         assert_eq!(buf[(x, y)].fg, theme::label().fg.unwrap());
-        let (x, y) = find(&buf, "StatefulSets 0");
-        assert_eq!(buf[(x + 13, y)].fg, theme::label().fg.unwrap(), "a 0 is dim");
+        let (x, y) = find(&buf, "│StatefulSets");
+        assert_eq!(buf[(x + 26, y)].fg, theme::label().fg.unwrap(), "a 0 is dim");
         let (x, y) = find(&buf, "✗1");
         assert_eq!(buf[(x, y)].fg, theme::health_style(Health::Error).fg.unwrap());
         let (x, y) = find(&buf, "BackOff");
@@ -6024,7 +6081,7 @@ mod pulses {
     #[test]
     fn a_narrow_screen_wraps_the_tiles_and_cuts_the_warnings() {
         let mut app = mixed();
-        let screen = render_at(&mut app, 80, 24);
+        let screen = render_at(&mut app, 80, 40);
         assert!(screen.contains("BackOff ×12"), "{screen}");
         assert!(screen.lines().any(|l| l.contains("Back-off") && l.contains('…')), "{screen}");
         assert_eq!(view(&mut app).per_row, 3, "three tiles a row at 80 wide");
@@ -6059,7 +6116,7 @@ mod pulses {
         let mut app = opened("apps");
         let screen = render_at(&mut app, 120, 30);
         assert!(!screen.contains("All healthy") && screen.contains("loading…"), "{screen}");
-        assert!(screen.contains("Pods …"), "{screen}");
+        assert!(has_tile(&screen, "Pods", "…"), "{screen}");
     }
 
     #[test]
@@ -6069,7 +6126,7 @@ mod pulses {
         let health = WatchHealth::Reconnecting { since: NOW - 30, error: "eof".into(), unreachable: true };
         app.update(AppEvent::WatchHealth { view: pods, health });
         let screen = render_at(&mut app, 120, 40);
-        assert!(screen.contains("Pods 10 ⟳ 30s"), "{screen}");
+        assert!(screen.contains("│Pods ⟳ 30s") && has_tile(&screen, "Pods ⟳ 30s", "10"), "{screen}");
     }
 
     #[test]
@@ -6079,19 +6136,22 @@ mod pulses {
         keys(&mut app, "l");
         assert_eq!(view(&mut app).focus, PulseFocus::Tile(1));
         let buf = buffer(&mut app, 120, 40);
-        let (x, y) = find(&buf, "Pods 10");
-        assert_eq!(buf[(x - 1, y)].symbol(), "▌", "the bar left of the focused tile");
-        let (nx, ny) = find(&buf, "Nodes 4");
-        assert_ne!(buf[(nx - 1, ny)].symbol(), "▌");
+        let corner = |buf: &ratatui::buffer::Buffer, kind: &str| {
+            let (x, y) = find(buf, &format!("│{kind}"));
+            assert_eq!(buf[(x, y - 1)].symbol(), "╭");
+            buf[(x, y - 1)].fg
+        };
+        assert_eq!(corner(&buf, "Pods"), theme::focus().fg.unwrap(), "the border of the focused tile");
+        assert_eq!(corner(&buf, "Nodes"), theme::border().fg.unwrap());
         insta::assert_snapshot!("focus_on_a_tile", render_at(&mut app, 120, 40));
         keys(&mut app, "G");
         assert_eq!(view(&mut app).focus, PulseFocus::Warning(3));
         let buf = buffer(&mut app, 120, 40);
         let (x, y) = find(&buf, "NodeNotReady");
-        assert_eq!(buf[(x - 1, y)].symbol(), "▌");
+        assert_eq!(buf[(x - 3, y)].symbol(), "▌", "the bar on the border, before the ▲");
         assert_eq!(buf[(x, y)].fg, theme::cursor(Health::Warn).fg.unwrap());
-        let (px, py) = find(&buf, "Pods 10");
-        assert_ne!(buf[(px - 1, py)].symbol(), "▌", "one focus");
+        let (px, py) = find(&buf, "│Pods");
+        assert_eq!(buf[(px, py - 1)].fg, theme::border().fg.unwrap(), "one focus");
         insta::assert_snapshot!("focus_on_a_warning", render_at(&mut app, 120, 40));
     }
 
@@ -6147,7 +6207,7 @@ mod pulses {
                 ("FailedScheduling", "pod/local-path-provisioner-7dc846544d-x9q2r", "local-path-storage", msg, 1, 60),
             ],
         );
-        let screen = render_at(&mut app, 80, 24);
+        let screen = render_at(&mut app, 80, 40);
         for end in ["sz5zb", "wbz4b", "x9q2r"] {
             assert!(screen.contains(end), "{end}: {screen}");
         }
@@ -6155,7 +6215,7 @@ mod pulses {
         assert!(screen.contains("0/1 nodes are available"), "{screen}");
         // Wide characters are cut by width, never past it.
         events(&mut app, &[("Failed", "pod/日本語日本語日本語日本語日本語-abc", "apps", msg, 1, 60)]);
-        let screen = render_at(&mut app, 80, 24);
+        let screen = render_at(&mut app, 80, 40);
         assert!(screen.contains("…") && screen.contains("-abc"), "{screen}");
         events(
             &mut app,
@@ -6195,7 +6255,7 @@ mod pulses {
         send(&mut app, TileKind::ArgoApps, rows);
         events(&mut app, &[]);
         let screen = render_at(&mut app, 120, 30);
-        assert!(screen.contains("Argo CD apps → apps 2"), "{screen}");
+        assert!(has_tile(&screen, "Argo CD apps → apps", "2"), "{screen}");
         // The namespace keys, as over a table.
         assert!(screen.contains("<0> all"), "{screen}");
         insta::assert_snapshot!(screen);
