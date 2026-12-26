@@ -63,8 +63,8 @@ at `kpilot`.
 - **Muscle memory:** `alias k9s-rs=kpilot`.
 - **Shell completion:** regenerate it, since the old script completes `k9s-rs`:
   `kpilot completion zsh > ~/.zfunc/_kpilot` (and delete `_k9s-rs`).
-- **Homebrew:** `brew upgrade` moves an installed `k9s-rs` to `kpilot` (the tap renames the formula);
-  if it doesn't, `brew uninstall k9s-rs && brew install kpilot`. Retap with
+- **Homebrew:** `k9s-rs` is now another project's formula, so an old `k9s-rs` install is not
+  renamed for you: `brew uninstall k9s-rs && brew install kpilot`, retapping with
   `brew tap charalamposlamprou/kpilot https://github.com/charalamposlamprou/kpilot` if brew asks.
 - **Left behind:** kubeconfig backups named `*.k9s-rs-*.bak` and the old discovery cache
   (`$XDG_CACHE_HOME/k9s-rs/`) are not touched; delete them when you like.
