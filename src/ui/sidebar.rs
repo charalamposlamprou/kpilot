@@ -1,0 +1,181 @@
+//! The sidebar: three stacked panels left of the main view. The context
+//! (name, cluster, k8s version), the fixed list of resources with the top
+//! view's kind marked, and the namespaces on 0-9.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Widget};
+use unicode_width::UnicodeWidthStr;
+
+use super::pulses::fit;
+use super::theme;
+use crate::app::{App, ServerVersion, TableMode, View};
+use crate::config::SidebarMode;
+use crate::model::row::Health;
+
+/// The sidebar's width when it shows.
+const WIDTH: u16 = 30;
+/// The least the Resources panel keeps (two rows of border and two of list).
+const RESOURCES_MIN: u16 = 4;
+/// The Context panel: three rows and the border.
+const CONTEXT_ROWS: u16 = 5;
+
+/// The resources, as listed: the plural name that picks them, and the label.
+const RESOURCES: [(&str, &str); 12] = [
+    ("pulses", "Pulses"),
+    ("pods", "Pods"),
+    ("deployments", "Deployments"),
+    ("statefulsets", "StatefulSets"),
+    ("daemonsets", "DaemonSets"),
+    ("jobs", "Jobs"),
+    ("cronjobs", "CronJobs"),
+    ("services", "Services"),
+    ("configmaps", "ConfigMaps"),
+    ("secrets", "Secrets"),
+    ("nodes", "Nodes"),
+    ("events", "Events"),
+];
+
+/// 30 columns when the sidebar shows, else 0. `auto` wants 150 columns,
+/// `always` 100; compact and fullscreen never show it.
+pub fn width_for(mode: SidebarMode, area_width: u16, compact: bool, fullscreen: bool) -> u16 {
+    if compact || fullscreen {
+        return 0;
+    }
+    let least = match mode {
+        SidebarMode::Auto => 150,
+        SidebarMode::Always => 100,
+        SidebarMode::Never => return 0,
+    };
+    if area_width >= least { WIDTH } else { 0 }
+}
+
+/// Rows in the loaded, unfiltered table of `kind` (its plural name) for the
+/// app's current namespace scope, in the view stack.
+fn resource_count(app: &App, kind: &str) -> Option<usize> {
+    app.views.iter().rev().find_map(|v| match v {
+        View::Table(t)
+            if t.mode == TableMode::Resource
+                && t.parent.is_none()
+                && t.kind.plural == kind
+                && t.label_filter.is_none()
+                && t.selector.is_none()
+                && t.field_selector.is_none()
+                && (!t.kind.namespaced || t.namespace == app.namespace)
+                && t.model.loaded() =>
+        {
+            Some(t.model.total())
+        }
+        _ => None,
+    })
+}
+
+/// The plural name of what the top view shows, if it is one of the list.
+fn top_kind(app: &App) -> Option<&str> {
+    match app.top()? {
+        View::Pulses(_) => Some("pulses"),
+        View::Table(t) if t.mode == TableMode::Resource && t.parent.is_none() => Some(t.kind.plural.as_str()),
+        _ => None,
+    }
+}
+
+pub fn draw(buf: &mut Buffer, area: Rect, app: &App) {
+    let spare = area.height.saturating_sub(CONTEXT_ROWS + RESOURCES_MIN);
+    let want = app.favorites.len() as u16 + 3;
+    let ns_h = if spare >= 3 { want.min(spare) } else { 0 };
+    let [context, resources, namespaces] =
+        Layout::vertical([Constraint::Length(CONTEXT_ROWS), Constraint::Min(0), Constraint::Length(ns_h)]).areas(area);
+    draw_context(buf, context, app);
+    draw_resources(buf, resources, app);
+    if ns_h > 0 {
+        draw_namespaces(buf, namespaces, app);
+    }
+}
+
+/// A rounded panel in the inactive border, its title in `sub`; the inside.
+fn panel(buf: &mut Buffer, area: Rect, title: &'static str) -> Rect {
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(theme::border())
+        .title(Line::styled(title, theme::sub()));
+    let inner = block.inner(area);
+    block.render(area, buf);
+    inner
+}
+
+fn draw_context(buf: &mut Buffer, area: Rect, app: &App) {
+    use crate::model::identity::{self, short_name};
+    let inner = panel(buf, area, " Context ");
+    let room = (inner.width as usize).saturating_sub(2);
+    let k8s = match &app.server_version {
+        ServerVersion::Known(v) => format!("k8s {}", super::major_minor(v)),
+        _ => "k8s -".to_owned(),
+    };
+    let lines = [
+        (identity::alias(&app.info.context, &app.settings), theme::value()),
+        (short_name(&app.info.cluster), theme::sub()),
+        (k8s, theme::sub()),
+    ];
+    for (i, (text, style)) in lines.into_iter().enumerate() {
+        let row = Rect { y: inner.y + i as u16, height: 1, ..inner };
+        if row.y >= inner.bottom() {
+            break;
+        }
+        Line::from(vec![Span::raw(" "), Span::styled(fit(&text, room), style)]).render(row, buf);
+    }
+}
+
+fn draw_resources(buf: &mut Buffer, area: Rect, app: &App) {
+    let inner = panel(buf, area, " Resources  : ");
+    let top = top_kind(app);
+    for (i, (kind, label)) in RESOURCES.iter().enumerate().take(inner.height as usize) {
+        let row = Rect { y: inner.y + i as u16, height: 1, ..inner };
+        let selected = top == Some(*kind);
+        let (text, bar) = if selected {
+            (theme::cursor(Health::Ok), theme::cursor_tint(theme::cursor_bar()))
+        } else {
+            (theme::label(), Style::new())
+        };
+        let count = if *kind == "pulses" { None } else { resource_count(app, kind) };
+        let count = count.map(|n| n.to_string()).unwrap_or_default();
+        let room = (inner.width as usize).saturating_sub(2 + count.width() + usize::from(!count.is_empty()));
+        let label = fit(label, room);
+        let pad = (inner.width as usize).saturating_sub(1 + 1 + label.width() + count.width() + 1);
+        let sub = if selected { text } else { theme::sub() };
+        Line::from(vec![
+            Span::styled(if selected { "▍" } else { " " }, bar),
+            Span::styled(" ", text),
+            Span::styled(label, text),
+            Span::styled(" ".repeat(pad), text),
+            Span::styled(count, sub),
+            Span::styled(" ", text),
+        ])
+        .render(row, buf);
+    }
+}
+
+fn draw_namespaces(buf: &mut Buffer, area: Rect, app: &App) {
+    let inner = panel(buf, area, " Namespaces  0-9 ");
+    let room = (inner.width as usize).saturating_sub(7);
+    let rows = std::iter::once(("0".to_owned(), "all", app.namespace.is_none())).chain(
+        app.favorites
+            .iter()
+            .enumerate()
+            .map(|(i, ns)| ((i + 1).to_string(), ns.as_str(), app.namespace.as_deref() == Some(ns.as_str()))),
+    );
+    for (i, (key, name, current)) in rows.enumerate().take(inner.height as usize) {
+        let row = Rect { y: inner.y + i as u16, height: 1, ..inner };
+        let mark = if current { Span::styled("●", theme::ok()) } else { Span::raw(" ") };
+        Line::from(vec![
+            Span::raw(" "),
+            Span::styled(key, theme::key()),
+            Span::raw(" "),
+            mark,
+            Span::raw(" "),
+            Span::styled(fit(name, room), if current { theme::value() } else { theme::label() }),
+        ])
+        .render(row, buf);
+    }
+}

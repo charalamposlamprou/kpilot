@@ -11,7 +11,7 @@ use crate::cluster::fake::FakeCluster;
 use crate::model::pvc_browse::{HelperSpec, Placement, helper_pod};
 use crate::tui::tests::executor;
 
-const NAME: &str = "k9s-rs-browse-data-0-abcde";
+const NAME: &str = "kpilot-browse-data-0-abcde";
 
 fn obj(value: Value) -> DynamicObject {
     serde_json::from_value(value).unwrap()
@@ -107,7 +107,7 @@ async fn a_plan_reads_the_pvc_and_the_namespaces_pods_and_names_the_helper() {
     };
     assert_eq!((context.as_str(), namespace.as_str(), pvc.as_str()), ("kind-dev", "shop", "data-0"));
     assert_eq!(placement, Ok(Placement::Node("n1".into())));
-    let suffix = name.strip_prefix("k9s-rs-browse-data-0-").expect(&name);
+    let suffix = name.strip_prefix("kpilot-browse-data-0-").expect(&name);
     assert!(suffix.len() == 5 && suffix.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()), "{name}");
     assert_eq!(*fake.list_calls.lock().unwrap(), [("pods".to_owned(), Some("shop".to_owned()))]);
     assert!(changes(&fake).is_empty());

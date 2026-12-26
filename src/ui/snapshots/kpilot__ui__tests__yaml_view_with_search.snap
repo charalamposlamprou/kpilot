@@ -1,0 +1,15 @@
+---
+source: src/ui/tests.rs
+expression: render(&mut app)
+---
+" kpilot   dev  ns shop  dev · dev                                                             ● live"
+"╭ yaml shop/web-1 </node> 1/1 ─────────────────────────────────────────────────────────────────────╮"
+"│metadata:                                                                                         │"
+"│  name: web-1                                                                                     │"
+"│  namespace: shop                                                                                 │"
+"│spec:                                                                                             │"
+"│  nodeName: node-a                                                                                │"
+"╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" pods(shop) › yaml shop/web-1                                                                       "
+"  :  command          /  search      │  w  wrap       │  e  edit │  ?  all keys                     "
+"  esc  clear search   n/N  next/prev │  F  fullscreen │          │  q  quit         kpilot v10.10.10"

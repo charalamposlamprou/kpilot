@@ -1,0 +1,18 @@
+---
+source: src/ui/tests.rs
+expression: screen
+---
+" kpilot   dev  ns shop  dev · dev                                                             ● live"
+"╭ logs shop/web-1 warn+ follow timestamps wrap ──────────────── ● following · 2 errors · 1 warning ╮"
+"│WARN cache cold                                                                                   │"
+"│{"level":"error","msg":"db down"}                                                                 │"
+"│panic: nil map                                                                                    │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" pods(shop) › logs shop/web-1                                                                       "
+"  :  command   /  filter │  f  follow       w  wrap         J  json │  ?  all keys                  "
+"  esc  back    !  warn+  │  t  timestamps   F  fullscreen           │  q  quit      kpilot v10.10.10"

@@ -1,0 +1,24 @@
+---
+source: src/ui/tests.rs
+expression: screen
+---
+" kpilot   dev  ns all  dev · dev                                                              ● live"
+"╭ values: web rev 3 (user) ────────────────────────────────────────────────────────────────────────╮"
+"│db:                                                                                               │"
+"│  password: ••••                                                                                  │"
+"│image:                                                                                            │"
+"│  tag: "1.1"                                                                                      │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" helm(all) › web › history › values: web rev 3 (user)                                               "
+"  :  command   /  search │  w  wrap         x  reveal  │  ?  all keys                               "
+"  esc  back              │  F  fullscreen   r  re-read │  q  quit                   kpilot v10.10.10"

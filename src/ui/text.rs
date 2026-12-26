@@ -4,7 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph, Widget, Wrap};
+use ratatui::widgets::{Paragraph, Widget, Wrap};
 use regex::Regex;
 
 use super::theme;
@@ -16,8 +16,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut TextView) {
         let pos = if s.matches.is_empty() { "0/0".into() } else { format!("{}/{}", s.current + 1, s.matches.len()) };
         title.push(Span::styled(format!("</{}> {pos} ", s.raw), theme::filter()));
     }
-    let block =
-        Block::bordered().border_type(BorderType::Rounded).border_style(theme::border()).title(Line::from(title));
+    let block = super::frame::main_block(Line::from(title), None);
     let inner = block.inner(area);
     block.render(area, buf);
     view.height = inner.height as usize;

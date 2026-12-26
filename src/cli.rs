@@ -33,17 +33,17 @@ pub struct Args {
     #[arg(long, global = true)]
     pub readonly: bool,
 
-    /// Config file (default: $XDG_CONFIG_HOME/k9s-rs/config.toml, else ~/.config/k9s-rs/config.toml)
+    /// Config file (default: $XDG_CONFIG_HOME/kpilot/config.toml, else ~/.config/kpilot/config.toml)
     #[arg(long, value_name = "PATH", global = true)]
     pub config: Option<PathBuf>,
 
-    /// Log file (default: $XDG_STATE_HOME/k9s-rs/k9s-rs.log)
+    /// Log file (default: $XDG_STATE_HOME/kpilot/kpilot.log)
     #[arg(long, value_name = "PATH", global = true)]
     pub log_file: Option<PathBuf>,
 
-    /// Log filter, in tracing's env-filter syntax
-    #[arg(long, env = "K9SRS_LOG", default_value = "info", value_name = "FILTER", global = true)]
-    pub log_level: String,
+    /// Log filter, in tracing's env-filter syntax (default: $KPILOT_LOG, else info)
+    #[arg(long, env = "KPILOT_LOG", value_name = "FILTER", global = true)]
+    pub log_level: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]
@@ -87,10 +87,25 @@ pub enum ColorWhen {
     Never,
 }
 
+/// Writes the shell completion script for `kpilot` to `out`.
+pub fn completion(shell: clap_complete::Shell, out: &mut impl std::io::Write) {
+    use clap::CommandFactory;
+    clap_complete::generate(shell, &mut Args::command(), "kpilot", out);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use clap::CommandFactory;
+
+    #[test]
+    fn the_zsh_completion_is_for_kpilot_alone() {
+        let mut out = Vec::new();
+        completion(clap_complete::Shell::Zsh, &mut out);
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("#compdef kpilot"), "{}", &text[..text.len().min(200)]);
+        assert!(!text.contains("k9s-rs"));
+    }
 
     #[test]
     fn cli_is_well_formed() {
@@ -99,7 +114,7 @@ mod tests {
 
     #[test]
     fn parses_context_and_namespace() {
-        let a = Args::try_parse_from(["k9s-rs", "--context", "kind-a", "-n", "shop", "--readonly"]).unwrap();
+        let a = Args::try_parse_from(["kpilot", "--context", "kind-a", "-n", "shop", "--readonly"]).unwrap();
         assert_eq!(a.context.as_deref(), Some("kind-a"));
         assert_eq!(a.namespace.as_deref(), Some("shop"));
         assert!(a.readonly);
@@ -107,55 +122,55 @@ mod tests {
 
     #[test]
     fn parses_config_path() {
-        let a = Args::try_parse_from(["k9s-rs", "--config", "/x/c.toml"]).unwrap();
+        let a = Args::try_parse_from(["kpilot", "--config", "/x/c.toml"]).unwrap();
         assert_eq!(a.config.as_deref(), Some(std::path::Path::new("/x/c.toml")));
-        assert_eq!(Args::try_parse_from(["k9s-rs"]).unwrap().config, None);
+        assert_eq!(Args::try_parse_from(["kpilot"]).unwrap().config, None);
     }
 
     #[test]
     fn ctx_subcommand_asks_for_the_picker() {
-        let a = Args::try_parse_from(["k9s-rs", "ctx"]).unwrap();
+        let a = Args::try_parse_from(["kpilot", "ctx"]).unwrap();
         assert_eq!(a.command, Some(Sub::Ctx));
-        assert_eq!(Args::try_parse_from(["k9s-rs"]).unwrap().command, None);
+        assert_eq!(Args::try_parse_from(["kpilot"]).unwrap().command, None);
     }
 
     #[test]
     fn parses_resource_and_all_namespaces() {
-        let a = Args::try_parse_from(["k9s-rs", "deploy", "-A"]).unwrap();
+        let a = Args::try_parse_from(["kpilot", "deploy", "-A"]).unwrap();
         assert_eq!((a.resource.as_deref(), a.all_namespaces, a.command), (Some("deploy"), true, None));
-        let a = Args::try_parse_from(["k9s-rs", "--all-namespaces", "ct", "--readonly"]).unwrap();
+        let a = Args::try_parse_from(["kpilot", "--all-namespaces", "ct", "--readonly"]).unwrap();
         assert_eq!((a.resource.as_deref(), a.all_namespaces), (Some("ct"), true));
-        let a = Args::try_parse_from(["k9s-rs"]).unwrap();
+        let a = Args::try_parse_from(["kpilot"]).unwrap();
         assert_eq!((a.resource, a.all_namespaces), (None, false));
     }
 
     #[test]
     fn ctx_is_still_the_subcommand_not_a_resource() {
-        let a = Args::try_parse_from(["k9s-rs", "ctx"]).unwrap();
+        let a = Args::try_parse_from(["kpilot", "ctx"]).unwrap();
         assert_eq!((a.command, a.resource), (Some(Sub::Ctx), None));
     }
 
     #[test]
     fn all_namespaces_conflicts_with_namespace() {
-        assert!(Args::try_parse_from(["k9s-rs", "-A", "-n", "shop"]).is_err());
-        assert!(Args::try_parse_from(["k9s-rs", "pods", "--namespace", "shop", "--all-namespaces"]).is_err());
+        assert!(Args::try_parse_from(["kpilot", "-A", "-n", "shop"]).is_err());
+        assert!(Args::try_parse_from(["kpilot", "pods", "--namespace", "shop", "--all-namespaces"]).is_err());
     }
 
     #[test]
     fn completion_subcommand() {
-        let a = Args::try_parse_from(["k9s-rs", "completion", "zsh"]).unwrap();
+        let a = Args::try_parse_from(["kpilot", "completion", "zsh"]).unwrap();
         assert_eq!(a.command, Some(Sub::Completion { shell: clap_complete::Shell::Zsh }));
-        assert!(Args::try_parse_from(["k9s-rs", "completion", "nope"]).is_err());
+        assert!(Args::try_parse_from(["kpilot", "completion", "nope"]).is_err());
     }
 
     #[test]
     fn explain_subcommand_takes_a_target_and_the_global_flags() {
         let a =
-            Args::try_parse_from(["k9s-rs", "explain", "pod/web-1", "-n", "broken", "--context", "kind-a"]).unwrap();
+            Args::try_parse_from(["kpilot", "explain", "pod/web-1", "-n", "broken", "--context", "kind-a"]).unwrap();
         let Some(Sub::Explain(e)) = &a.command else { panic!("{a:?}") };
         assert_eq!((e.target.as_deref(), e.all, e.color), (Some("pod/web-1"), false, ColorWhen::Auto));
         assert_eq!((a.namespace.as_deref(), a.context.as_deref(), a.resource), (Some("broken"), Some("kind-a"), None));
-        let a = Args::try_parse_from(["k9s-rs", "--kubeconfig", "/x", "explain", "web-1", "--color", "never"]).unwrap();
+        let a = Args::try_parse_from(["kpilot", "--kubeconfig", "/x", "explain", "web-1", "--color", "never"]).unwrap();
         let Some(Sub::Explain(e)) = &a.command else { panic!("{a:?}") };
         assert_eq!((e.target.as_deref(), e.color), (Some("web-1"), ColorWhen::Never));
         assert_eq!(a.kubeconfig.as_deref(), Some(std::path::Path::new("/x")));
@@ -163,19 +178,19 @@ mod tests {
 
     #[test]
     fn explain_all_takes_no_target_and_needs_one_or_the_other() {
-        let a = Args::try_parse_from(["k9s-rs", "explain", "--all", "-n", "broken", "--color=always"]).unwrap();
+        let a = Args::try_parse_from(["kpilot", "explain", "--all", "-n", "broken", "--color=always"]).unwrap();
         let Some(Sub::Explain(e)) = &a.command else { panic!("{a:?}") };
         assert_eq!((e.target.as_deref(), e.all, e.color), (None, true, ColorWhen::Always));
-        assert!(Args::try_parse_from(["k9s-rs", "explain"]).is_err(), "a target or --all");
-        assert!(Args::try_parse_from(["k9s-rs", "explain", "pod/x", "--all"]).is_err());
-        assert!(Args::try_parse_from(["k9s-rs", "explain", "pod/x", "--color", "sometimes"]).is_err());
+        assert!(Args::try_parse_from(["kpilot", "explain"]).is_err(), "a target or --all");
+        assert!(Args::try_parse_from(["kpilot", "explain", "pod/x", "--all"]).is_err());
+        assert!(Args::try_parse_from(["kpilot", "explain", "pod/x", "--color", "sometimes"]).is_err());
     }
 
     #[test]
     fn global_flags_work_on_either_side_of_ctx() {
         for argv in [
-            ["k9s-rs", "ctx", "--kubeconfig", "/x", "--readonly"],
-            ["k9s-rs", "--readonly", "--kubeconfig", "/x", "ctx"],
+            ["kpilot", "ctx", "--kubeconfig", "/x", "--readonly"],
+            ["kpilot", "--readonly", "--kubeconfig", "/x", "ctx"],
         ] {
             let a = Args::try_parse_from(argv).unwrap();
             assert_eq!(a.command, Some(Sub::Ctx));
@@ -186,7 +201,7 @@ mod tests {
 
     #[test]
     fn context_is_accepted_with_ctx() {
-        let a = Args::try_parse_from(["k9s-rs", "ctx", "--context", "kind-a", "-n", "shop"]).unwrap();
+        let a = Args::try_parse_from(["kpilot", "ctx", "--context", "kind-a", "-n", "shop"]).unwrap();
         assert_eq!(
             (a.command, a.context.as_deref(), a.namespace.as_deref()),
             (Some(Sub::Ctx), Some("kind-a"), Some("shop"))

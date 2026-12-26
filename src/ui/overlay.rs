@@ -28,7 +28,7 @@ pub fn draw(
     }
 }
 
-fn centered(area: Rect, width: u16, height: u16) -> Rect {
+pub(crate) fn centered(area: Rect, width: u16, height: u16) -> Rect {
     let [r] = Layout::vertical([Constraint::Length(height.min(area.height))]).flex(Flex::Center).areas(area);
     let [r] = Layout::horizontal([Constraint::Length(width.min(area.width))]).flex(Flex::Center).areas(r);
     r
@@ -145,8 +145,8 @@ fn help_box(frame: &mut Frame, sections: &[Section], help: &HelpState, scroll: &
         "(/ search, ] [ sections, esc to close)"
     };
     let full = match newer {
-        Some(v) => format!("keys · k9s-rs {} → {v}", version()),
-        None => format!("keys · k9s-rs {}", version()),
+        Some(v) => format!("keys · kpilot {} → {v}", version()),
+        None => format!("keys · kpilot {}", version()),
     };
     // The version goes first when the title doesn't fit: never the way out.
     // Two cells of padding and two of border around it.

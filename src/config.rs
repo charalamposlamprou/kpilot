@@ -18,6 +18,7 @@ const TOP_KEYS: &[&str] = &[
     "readonly",
     "skin",
     "update_check",
+    "sidebar",
     "helm_values",
     "pvc_browser_image",
     "pvc_browser_root",
@@ -42,6 +43,35 @@ pub const PVC_BROWSER_IMAGE: &str = "busybox:1.36";
 const OLD_BADGE_KEYS: &[&str] = &["badge", "badge_color"];
 const GUARDRAIL_KEYS: &[&str] = &["contexts", "namespaces", "resources", "actions", "deny", "confirm", "reason"];
 
+/// When the sidebar shows: `auto` from 150 columns, `always` from 100,
+/// `never` not at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SidebarMode {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
+impl SidebarMode {
+    pub fn parse(name: &str) -> Option<SidebarMode> {
+        Some(match name {
+            "auto" => SidebarMode::Auto,
+            "always" => SidebarMode::Always,
+            "never" => SidebarMode::Never,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SidebarMode::Auto => "auto",
+            SidebarMode::Always => "always",
+            SidebarMode::Never => "never",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Skin {
     #[default]
@@ -49,6 +79,7 @@ pub enum Skin {
     Dark,
     Light,
     HighContrast,
+    Classic,
 }
 
 impl Skin {
@@ -58,6 +89,7 @@ impl Skin {
             "dark" => Skin::Dark,
             "light" => Skin::Light,
             "high-contrast" => Skin::HighContrast,
+            "classic" => Skin::Classic,
             _ => return None,
         })
     }
@@ -68,6 +100,7 @@ impl Skin {
             Skin::Dark => "dark",
             Skin::Light => "light",
             Skin::HighContrast => "high-contrast",
+            Skin::Classic => "classic",
         }
     }
 }
@@ -211,6 +244,8 @@ pub struct Config {
     pub guardrails: Vec<Guardrail>,
     /// Look for a newer release once a day; on unless `false`.
     pub update_check: Option<bool>,
+    /// When the sidebar shows; top level only.
+    pub sidebar: Option<SidebarMode>,
     /// The file still sets `badge` or `badge_color`, which do nothing now.
     pub old_badge_keys: bool,
 }
@@ -233,6 +268,8 @@ pub struct Settings {
     /// The PVC browser's helper pod: its image, and whether it runs as root.
     pub pvc_browser_image: String,
     pub pvc_browser_root: bool,
+    /// Top level only.
+    pub sidebar: SidebarMode,
 }
 
 impl Default for Settings {
@@ -248,6 +285,7 @@ impl Default for Settings {
             helm_values: HelmValues::default(),
             pvc_browser_image: PVC_BROWSER_IMAGE.into(),
             pvc_browser_root: false,
+            sidebar: SidebarMode::Auto,
         }
     }
 }
@@ -261,6 +299,7 @@ struct RawConfig {
     readonly: Option<bool>,
     skin: Option<String>,
     update_check: Option<bool>,
+    sidebar: Option<String>,
     helm_values: Option<String>,
     pvc_browser_image: Option<String>,
     pvc_browser_root: Option<bool>,
@@ -297,8 +336,14 @@ struct RawGuardrail {
 }
 
 fn parse_skin(name: &str, place: &str) -> Result<Skin, String> {
-    Skin::parse(name)
-        .ok_or_else(|| format!("{place}: unknown skin \"{name}\" (expected auto, dark, light or high-contrast)"))
+    Skin::parse(name).ok_or_else(|| {
+        format!("{place}: unknown skin \"{name}\" (expected auto, dark, light, high-contrast or classic)")
+    })
+}
+
+fn parse_sidebar(name: &str) -> Result<SidebarMode, String> {
+    SidebarMode::parse(name)
+        .ok_or_else(|| format!("sidebar: unknown value \"{name}\" (expected auto, always or never)"))
 }
 
 /// An alias, trimmed; `None` if that leaves nothing.
@@ -399,6 +444,7 @@ pub fn parse(text: &str) -> Result<(Config, Vec<String>), String> {
         pvc_browser_root: raw.pvc_browser_root,
         aliases: raw.aliases,
         update_check: raw.update_check,
+        sidebar: raw.sidebar.as_deref().map(parse_sidebar).transpose()?,
         old_badge_keys,
         ..Config::default()
     };
@@ -433,36 +479,98 @@ pub(crate) fn base_dir(
     xdg.and_then(absolute).or_else(|| home.and_then(absolute).map(|h| h.join(home_rel)))
 }
 
-/// `--config`, else `$XDG_CONFIG_HOME/k9s-rs/config.toml`, else
-/// `~/.config/k9s-rs/config.toml` (also on macOS); `None` when neither
-/// variable is set.
-pub fn config_path(explicit: Option<&Path>) -> Option<PathBuf> {
-    if let Some(p) = explicit {
-        return Some(p.to_path_buf());
+/// Where the config is read from, and saved to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigSource {
+    /// The kpilot path (it may not exist yet), or an explicit `--config`.
+    New(PathBuf),
+    /// Only the file under the old k9s-rs name exists: it is read, and
+    /// saved back to, where it is; `new` is where to move it.
+    Old { old: PathBuf, new: PathBuf },
+}
+
+impl ConfigSource {
+    /// The file to read and save.
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::New(p) | Self::Old { old: p, .. } => p,
+        }
     }
-    let base = base_dir(std::env::var_os("XDG_CONFIG_HOME"), std::env::var_os("HOME"), ".config")?;
-    Some(base.join("k9s-rs").join("config.toml"))
+}
+
+/// `<xdg>/kpilot/config.toml` if that file exists, else
+/// `<xdg>/k9s-rs/config.toml` if only that one does, else the first, where
+/// `<xdg>` is `xdg` if absolute, else `home`/.config (also on macOS).
+/// `None` when `home` isn't absolute either.
+pub fn config_location(xdg: Option<&Path>, home: &Path) -> Option<ConfigSource> {
+    let base = match xdg.filter(|p| p.is_absolute()) {
+        Some(x) => x.to_path_buf(),
+        None if home.is_absolute() => home.join(".config"),
+        None => return None,
+    };
+    let new = base.join("kpilot").join("config.toml");
+    let old = base.join("k9s-rs").join("config.toml");
+    Some(if !new.exists() && old.exists() { ConfigSource::Old { old, new } } else { ConfigSource::New(new) })
+}
+
+/// `--config`, else [`config_location`] of `$XDG_CONFIG_HOME` and `$HOME`:
+/// `~/.config/kpilot/config.toml` unless only the old
+/// `k9s-rs/config.toml` exists, which is then the path to read and save;
+/// `None` when neither variable is usable.
+pub fn config_path(explicit: Option<&Path>) -> Option<PathBuf> {
+    config_source(explicit).map(|s| s.path().to_path_buf())
+}
+
+fn config_source(explicit: Option<&Path>) -> Option<ConfigSource> {
+    if let Some(p) = explicit {
+        return Some(ConfigSource::New(p.to_path_buf()));
+    }
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    config_location(xdg.as_deref(), &home)
+}
+
+/// The value of `new`, else of `old`, else `None`: for an environment
+/// variable that was renamed.
+pub fn env_with_fallback(new: &str, old: &str) -> Option<String> {
+    lookup_with_fallback(|k| std::env::var_os(k).map(|v| v.to_string_lossy().into_owned()), new, old)
+}
+
+/// [`env_with_fallback`] over any lookup.
+pub fn lookup_with_fallback(get: impl Fn(&str) -> Option<String>, new: &str, old: &str) -> Option<String> {
+    get(new).or_else(|| get(old))
 }
 
 /// Load the config; unknown-key warnings go to the log, and are returned
 /// for the app to mention. A missing file is an empty config, unless the
 /// path was given explicitly; so is having nowhere to look (with a warning).
+/// A config read from the old k9s-rs location adds one warning saying so.
 pub fn load(explicit: Option<&Path>) -> Result<(Config, Vec<String>), String> {
-    let Some(path) = config_path(explicit) else {
+    load_source(config_source(explicit), explicit.is_some())
+}
+
+pub(crate) fn load_source(source: Option<ConfigSource>, explicit: bool) -> Result<(Config, Vec<String>), String> {
+    let Some(source) = source else {
         let w = "neither HOME nor XDG_CONFIG_HOME is set: no config file read".to_string();
         tracing::warn!("{w}");
         return Ok((Config::default(), vec![w]));
     };
-    let text = match std::fs::read_to_string(&path) {
+    let path = source.path();
+    let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && explicit.is_none() => {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !explicit => {
             return Ok((Config::default(), Vec::new()));
         }
         Err(e) => return Err(e.to_string()),
     };
-    let (config, warnings) = parse(&text)?;
+    let (config, mut warnings) = parse(&text)?;
     for w in &warnings {
         tracing::warn!(path = %path.display(), "{w}");
+    }
+    if let ConfigSource::Old { old, new } = &source {
+        let w = format!("config read from {}; move it to {}", old.display(), new.display());
+        tracing::warn!("{w}");
+        warnings.insert(0, w);
     }
     Ok((config, warnings))
 }
@@ -470,18 +578,22 @@ pub fn load(explicit: Option<&Path>) -> Result<(Config, Vec<String>), String> {
 /// What `e` in `:config` opens when there is no file yet: every setting,
 /// commented out, so as saved it is an empty config. Changing it? Add the
 /// old text to [`PAST_HELP`], so files that start with it are refreshed.
-pub const TEMPLATE: &str = r##"# k9s-rs config. Every setting below is commented out: remove the "# " in
-# front of one to turn it on. Saved from k9s-rs (e in :config), it applies at
+pub const TEMPLATE: &str = r##"# kpilot config. Every setting below is commented out: remove the "# " in
+# front of one to turn it on. Saved from kpilot (e in :config), it applies at
 # once; a file that doesn't parse is never saved.
 
-# Colours: auto (ask the terminal), dark, light or high-contrast.
+# Colours: auto (ask the terminal), dark, light, high-contrast or classic.
 # skin = "auto"
+
+# The sidebar (context, resources, namespaces): "auto" shows it from 150
+# columns, "always" from 100, "never" not at all.
+# sidebar = "auto"
 
 # Refuse every change to the cluster. --readonly always wins.
 # readonly = false
 
-# Look for a newer k9s-rs release once a day (GitHub's API, in the
-# background; K9SRS_NO_UPDATE_CHECK also turns it off).
+# Look for a newer kpilot release once a day (GitHub's API, in the
+# background; KPILOT_NO_UPDATE_CHECK also turns it off).
 # update_check = true
 
 # What Helm values views (v, and D's values) hide until x: "secrets" (what
@@ -566,10 +678,10 @@ pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
     save_file(path, text)
 }
 
-/// Where a failed save leaves the user's edit: `<file>.k9srs-failed`.
+/// Where a failed save leaves the user's edit: `<file>.kpilot-failed`.
 pub fn failed_edit_path(path: &Path) -> PathBuf {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "config.toml".into());
-    path.with_file_name(format!("{name}.k9srs-failed"))
+    path.with_file_name(format!("{name}.kpilot-failed"))
 }
 
 fn save_file(path: &Path, text: &str) -> std::io::Result<()> {
@@ -578,7 +690,7 @@ fn save_file(path: &Path, text: &str) -> std::io::Result<()> {
     let name = target.file_name().ok_or_else(|| std::io::Error::other("no file name"))?.to_string_lossy().into_owned();
     let dir = target.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{name}.k9s-rs-save-{}", std::process::id()));
+    let tmp = dir.join(format!(".{name}.kpilot-save-{}", std::process::id()));
     let write = || -> std::io::Result<()> {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(text.as_bytes())?;
@@ -647,6 +759,7 @@ impl Config {
                 .or_else(|| self.pvc_browser_image.clone())
                 .unwrap_or_else(|| PVC_BROWSER_IMAGE.into()),
             pvc_browser_root: matching().find_map(|c| c.pvc_browser_root).or(self.pvc_browser_root).unwrap_or(false),
+            sidebar: self.sidebar.unwrap_or_default(),
         }
     }
 }
@@ -747,6 +860,13 @@ impl Config {
             row("aliases", count(settings.aliases.len())),
             row("guardrails", count(settings.guardrails.len())),
             row(
+                "sidebar",
+                (
+                    settings.sidebar.name().to_string(),
+                    if self.sidebar.is_some() { Source::TopLevel } else { Source::Default },
+                ),
+            ),
+            row(
                 "update_check",
                 (
                     self.update_check.unwrap_or(true).to_string(),
@@ -837,6 +957,7 @@ mod tests {
             ("pvc_browser_root", s.pvc_browser_root.to_string()),
             ("aliases", s.aliases.len().to_string()),
             ("guardrails", s.guardrails.len().to_string()),
+            ("sidebar", s.sidebar.name().to_string()),
         ]
     }
 
@@ -880,6 +1001,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn sidebar_parses_and_names_the_key_when_wrong() {
+        let (c, _) = parse("sidebar = \"never\"\n").unwrap();
+        assert_eq!(c.sidebar, Some(SidebarMode::Never));
+        assert_eq!(parse("").unwrap().0.settings_for("x", false).sidebar, SidebarMode::Auto);
+        let err = parse("sidebar = \"left\"\n").unwrap_err();
+        assert!(err.contains("sidebar") && err.contains("left"), "{err}");
+        let e = explained("sidebar = \"always\"\n", "dev", false);
+        assert_eq!((of(&e, "sidebar").value.as_str(), &of(&e, "sidebar").source), ("always", &Source::TopLevel));
+        let e = explained("", "dev", false);
+        assert_eq!((of(&e, "sidebar").value.as_str(), &of(&e, "sidebar").source), ("auto", &Source::Default));
     }
 
     #[test]
@@ -982,7 +1116,7 @@ confirm = "type-name"
     #[test]
     fn empty_and_missing_are_empty_configs() {
         assert_eq!(ok(""), Config::default());
-        let dir = std::env::temp_dir().join(format!("k9s-rs-cfg-missing-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-cfg-missing-{}", std::process::id()));
         // Explicit and missing: an error.
         assert!(load(Some(&dir.join("nope.toml"))).is_err());
         // Default path, missing: empty.
@@ -995,6 +1129,74 @@ confirm = "type-name"
             None => unsafe { std::env::remove_var("XDG_CONFIG_HOME") },
         }
         assert_eq!(loaded, Ok((Config::default(), Vec::new())));
+    }
+
+    #[test]
+    fn config_location_prefers_the_new_name_and_falls_back_to_the_old() {
+        let xdg = scratch("loc-xdg");
+        let (new, old) = (xdg.join("kpilot").join("config.toml"), xdg.join("k9s-rs").join("config.toml"));
+        let home = Path::new("/home/me");
+        // Neither: the new path.
+        assert_eq!(config_location(Some(&xdg), home), Some(ConfigSource::New(new.clone())));
+        // Only the old one.
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "").unwrap();
+        assert_eq!(config_location(Some(&xdg), home), Some(ConfigSource::Old { old: old.clone(), new: new.clone() }));
+        // Both: the new one wins.
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::fs::write(&new, "").unwrap();
+        assert_eq!(config_location(Some(&xdg), home), Some(ConfigSource::New(new)));
+        std::fs::remove_dir_all(xdg).unwrap();
+    }
+
+    #[test]
+    fn config_location_without_xdg_uses_dot_config_under_home() {
+        let home = scratch("loc-home");
+        let want = home.join(".config").join("kpilot").join("config.toml");
+        assert_eq!(config_location(None, &home), Some(ConfigSource::New(want)));
+        // A relative XDG_CONFIG_HOME is ignored, as is a relative HOME.
+        assert_eq!(config_location(Some(Path::new("rel")), &home), config_location(None, &home));
+        assert_eq!(config_location(None, Path::new("rel")), None);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn loading_from_the_old_location_warns_once_and_names_both_paths() {
+        let dir = scratch("old-load");
+        let old = dir.join("k9s-rs").join("config.toml");
+        let new = dir.join("kpilot").join("config.toml");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "skin = \"dark\"\n").unwrap();
+        let src = config_location(Some(&dir), Path::new("/h")).unwrap();
+        assert_eq!(src.path(), old.as_path(), "saves go back to the old file");
+        let (c, w) = load_source(Some(src), false).unwrap();
+        assert_eq!(c.skin, Some(Skin::Dark));
+        assert_eq!(w, [format!("config read from {}; move it to {}", old.display(), new.display())]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_move_notice_comes_first_among_the_warnings() {
+        let dir = scratch("old-load-first");
+        let old = dir.join("k9s-rs").join("config.toml");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "skin = \"dark\"\nbogus_key = 1\n").unwrap();
+        let src = config_location(Some(&dir), Path::new("/h")).unwrap();
+        let (_, w) = load_source(Some(src), false).unwrap();
+        assert!(w.len() >= 2, "{w:?}");
+        assert!(w[0].starts_with("config read from "), "{w:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn env_fallback_prefers_the_new_name() {
+        let vars = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+        };
+        assert_eq!(lookup_with_fallback(vars(&[("N", "1")]), "N", "O"), Some("1".into()));
+        assert_eq!(lookup_with_fallback(vars(&[("O", "2")]), "N", "O"), Some("2".into()));
+        assert_eq!(lookup_with_fallback(vars(&[("N", "1"), ("O", "2")]), "N", "O"), Some("1".into()));
+        assert_eq!(lookup_with_fallback(vars(&[]), "N", "O"), None);
     }
 
     #[test]
@@ -1201,7 +1403,7 @@ readonly = false
 
     /// A temp dir of this test's own.
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("k9srs-config-{}-{name}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-config-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1329,6 +1531,7 @@ readonly = false
         let (c, warnings) = parse(&uncommented(TEMPLATE)).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         assert!(c.skin.is_some() && c.readonly.is_some() && c.update_check.is_some());
+        assert_eq!(c.sidebar, Some(SidebarMode::Auto));
         assert!(c.default_namespace.is_some() && c.default_view.is_some());
         assert_eq!(c.helm_values, Some(HelmValues::Secrets));
         assert_eq!((c.pvc_browser_image.as_deref(), c.pvc_browser_root), (Some("busybox:1.36"), Some(false)));
@@ -1377,16 +1580,17 @@ readonly = false
     }
 
     /// (length, FNV-1a) of each [`PAST_HELP`] entry, in order.
-    const PAST_HELP_PINS: [(usize, u64); 6] = [
+    const PAST_HELP_PINS: [(usize, u64); 7] = [
         (1363, 0x2616_5b3a_cc59_96f7),
         (1509, 0x3a97_de7d_79d0_3a68),
         (1534, 0x6173_438c_4510_c9f6),
         (1495, 0x18fb_06ca_fd08_856a),
         (1767, 0xd4d8_1355_2587_7d5f),
         (2119, 0xa0c1_f11c_977f_f384),
+        (2590, 0x2219_355d_89d9_e50e),
     ];
     /// (length, FNV-1a) of [`TEMPLATE`].
-    const TEMPLATE_PIN: (usize, u64) = (2590, 0x2219_355d_89d9_e50e);
+    const TEMPLATE_PIN: (usize, u64) = (2743, 0x3744_95ef_8734_a3c6);
 
     #[test]
     fn the_template_and_every_past_help_block_are_pinned() {
@@ -1443,11 +1647,11 @@ readonly = false
 
     #[test]
     fn a_successful_save_leaves_a_failed_edit_kept_earlier() {
-        let dir = std::env::temp_dir().join(format!("k9s-rs-failed-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-failed-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
         let kept = failed_edit_path(&path);
-        assert_eq!(kept, dir.join("config.toml.k9srs-failed"));
+        assert_eq!(kept, dir.join("config.toml.kpilot-failed"));
         std::fs::write(&kept, "old edit").unwrap();
         save(&path, "skin = \"dark\"\n").unwrap();
         assert_eq!(std::fs::read_to_string(&kept).unwrap(), "old edit");

@@ -374,6 +374,8 @@ pub struct LogLine {
     /// It names its container itself (`install-otel exited…`), so it is
     /// drawn without the name in front.
     pub named: bool,
+    /// How `!` and the log colours rate it, worked out once as it arrives.
+    pub level: Severity,
 }
 
 impl LogLine {
@@ -421,6 +423,10 @@ fn ts_order(a: &str, b: &str) -> std::cmp::Ordering {
     sa.cmp(sb).then_with(|| pad(fa, digits).cmp(pad(fb, digits)))
 }
 
+/// What the severity counts were taken at: lines pushed, lines held, the
+/// oldest line's sequence.
+type CountedAt = (u64, usize, u64);
+
 pub struct LogView {
     pub id: ViewId,
     pub target: LogTarget,
@@ -466,6 +472,9 @@ pub struct LogView {
     pub highlight: Option<usize>,
     /// Columns the lines get, as last drawn; 0 before the first draw.
     pub width: usize,
+    /// Errors and warnings among the lines held, with the state they were
+    /// counted at (lines pushed, lines held, oldest line's sequence).
+    counted: std::cell::Cell<(CountedAt, (usize, usize))>,
 }
 
 impl LogView {
@@ -494,7 +503,22 @@ impl LogView {
             last_termination: None,
             highlight: None,
             width: 0,
+            counted: Default::default(),
         }
+    }
+
+    /// How many of the lines held are errors and warnings. Counted again
+    /// only when lines came or went, not on every frame.
+    pub fn severity_counts(&self) -> (usize, usize) {
+        let key = (self.pushed, self.lines.len(), self.lines.front().map_or(0, |l| l.seq));
+        let (at, counts) = self.counted.get();
+        if at == key {
+            return counts;
+        }
+        let count = |s: Severity| self.lines.iter().filter(|l| l.level == s).count();
+        let counts = (count(Severity::Error), count(Severity::Warn));
+        self.counted.set((key, counts));
+        counts
     }
 
     /// Every container of `target`'s pod, each line prefixed with its own.
@@ -586,7 +610,8 @@ impl LogView {
     /// The next line, as pushed now.
     fn line(&mut self, text: String, source: Option<u8>) -> LogLine {
         self.pushed += 1;
-        LogLine { text, source, seq: self.pushed - 1, named: false }
+        let level = if Self::is_mark(&text) { Severity::Other } else { severity(Self::message(&text)) };
+        LogLine { text, source, seq: self.pushed - 1, named: false, level }
     }
 
     pub fn push(&mut self, lines: Vec<String>) {
@@ -1158,7 +1183,7 @@ impl ExplainView {
 }
 
 /// "explain deployment/web · 2 findings": the explain view's title, and
-/// `k9s-rs explain`'s first line. Without findings yet (loading), just
+/// `kpilot explain`'s first line. Without findings yet (loading), just
 /// what is explained; recent evidence is not a finding and is not counted.
 pub fn explain_title(singular: &str, name: &str, findings: &[Finding]) -> String {
     let base = format!("explain {singular}/{name}");

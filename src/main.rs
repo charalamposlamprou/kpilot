@@ -3,17 +3,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use clap::{CommandFactory, Parser};
+use clap::Parser;
 
-use k9s_rs::app::{App, ServerVersion, StartView, alias_warnings};
-use k9s_rs::cli::{Args, ExplainArgs, Sub};
-use k9s_rs::cluster::Cluster;
-use k9s_rs::cluster::disconnected::Disconnected;
-use k9s_rs::cluster::kube::{ConnectOpts, KubeCluster, Startup, connect_opts, load_contexts, startup};
-use k9s_rs::config::{Settings, SharedConfig};
-use k9s_rs::explain_cli::{self, Request, use_colour};
-use k9s_rs::ui::theme::{self, Palette};
-use k9s_rs::{config, logging, state, tui, update};
+use kpilot::app::{App, ServerVersion, StartView, alias_warnings};
+use kpilot::cli::{Args, ExplainArgs, Sub};
+use kpilot::cluster::Cluster;
+use kpilot::cluster::disconnected::Disconnected;
+use kpilot::cluster::kube::{ConnectOpts, KubeCluster, Startup, connect_opts, load_contexts, startup};
+use kpilot::config::{Settings, SharedConfig};
+use kpilot::explain_cli::{self, Request, use_colour};
+use kpilot::ui::theme::{self, Palette};
+use kpilot::{config, logging, state, tui, update};
 
 /// Where startup stands once the terminal has answered.
 enum Begin {
@@ -22,22 +22,27 @@ enum Begin {
     Pick(Option<String>),
 }
 
+/// `--log-level`/`KPILOT_LOG`, else the old `K9SRS_LOG`, else `info`.
+fn log_filter(args: &Args) -> String {
+    logging::resolve_filter(args.log_level.clone(), std::env::var("K9SRS_LOG").ok())
+}
+
 fn main() -> Result<()> {
     let args = Args::parse();
     // Before logging and the kubeconfig: it needs neither.
     if let Some(Sub::Completion { shell }) = args.command {
-        clap_complete::generate(shell, &mut Args::command(), "k9s-rs", &mut io::stdout());
+        kpilot::cli::completion(shell, &mut io::stdout());
         return Ok(());
     }
     // Never the TUI: its own exit status (0, 1, 2).
     if let Some(Sub::Explain(explain)) = &args.command {
         let code = explain_command(&args, explain).unwrap_or_else(|e| {
-            eprintln!("k9s-rs: {e:#}");
+            eprintln!("kpilot: {e:#}");
             2
         });
         std::process::exit(code);
     }
-    let log = logging::init(args.log_file.as_deref(), &args.log_level)?;
+    let log = logging::init(args.log_file.as_deref(), &log_filter(&args))?;
     tracing::info!(version = env!("CARGO_PKG_VERSION"), log = %log.path.display(), "starting");
 
     // A broken config is fatal; the TUI isn't up yet, so stderr is safe.
@@ -45,7 +50,7 @@ fn main() -> Result<()> {
         Ok(c) => c,
         Err(e) => {
             let path = config::config_path(args.config.as_deref()).unwrap_or_default();
-            eprintln!("k9s-rs: config {}: {e}", path.display());
+            eprintln!("kpilot: config {}: {e}", path.display());
             std::process::exit(1);
         }
     };
@@ -56,7 +61,7 @@ fn main() -> Result<()> {
     }
     // Shared with the connector: a config saved from `:config` replaces it.
     let shared: SharedConfig = Arc::new(std::sync::RwLock::new(config.clone()));
-    let state_path = state::state_path();
+    let state_path = state::migrated_state_path();
     let state = match &state_path {
         Some(path) => state::load_state(path),
         None => {
@@ -79,7 +84,7 @@ fn main() -> Result<()> {
     let start = startup(&contexts, args.context.as_deref(), force_picker)?;
     // After the kubeconfig, so its problems are reported even without one.
     if !io::stdout().is_terminal() || !io::stdin().is_terminal() {
-        bail!("k9s-rs needs an interactive terminal");
+        bail!("kpilot needs an interactive terminal");
     }
     // Before the TUI, so the reply never reaches the key reader; once, as
     // the background doesn't change with the context. The kubeconfig is
@@ -141,19 +146,19 @@ fn main() -> Result<()> {
     app.flash_config_warnings(&warnings);
     // A newer release already known shows at once; a check, if due, runs
     // in the background once the TUI is up.
-    let now = k9s_rs::model::age::now();
+    let now = kpilot::model::age::now();
     let update = update::Plan::at_startup(state_path.as_deref(), config.update_check, env!("CARGO_PKG_VERSION"), now);
     app.newer_release = update.cached.clone();
     // After an upgrade, once: the notice never blocks a key, nor hides a
     // config warning.
     // The version seen is recorded in the background, after the first
     // requests: the write's fsync is slow on macOS.
-    let seen = k9s_rs::model::changelog::on_start(state_path.as_deref(), &state, env!("CARGO_PKG_VERSION"));
+    let seen = kpilot::model::changelog::on_start(state_path.as_deref(), &state, env!("CARGO_PKG_VERSION"));
     if let Some(note) = seen.notice {
         app.flash_upgrade_notice(note);
     }
     let memory = tui::Memory { path: state_path, state, update: update.due(now), record_version: seen.record };
-    let kubeconfig = k9s_rs::cluster::kubeconfig_edit::Source::from_env(args.kubeconfig.clone());
+    let kubeconfig = kpilot::cluster::kubeconfig_edit::Source::from_env(args.kubeconfig.clone());
     let res = tui::run(&rt, cluster, connector, kubeconfig, app, memory, dark_background, shared);
     // Don't wait on a hung API request on the way out.
     rt.shutdown_timeout(Duration::from_millis(200));
@@ -169,7 +174,7 @@ fn main() -> Result<()> {
     }
 }
 
-/// `k9s-rs explain`: connects as the TUI would, read-only, and prints the
+/// `kpilot explain`: connects as the TUI would, read-only, and prints the
 /// reports; the exit status says whether there were findings. A credential
 /// plugin runs quietly, and never logs in: its failure is told as the TUI
 /// tells it, with exit status 2.
@@ -177,7 +182,7 @@ fn explain_command(args: &Args, explain: &ExplainArgs) -> Result<i32> {
     if args.all_namespaces {
         bail!("explain works in one namespace: name it with -n");
     }
-    let log = logging::init(args.log_file.as_deref(), &args.log_level)?;
+    let log = logging::init(args.log_file.as_deref(), &log_filter(args))?;
     tracing::info!(version = env!("CARGO_PKG_VERSION"), log = %log.path.display(), "explain");
     let (config, _) = config::load(args.config.as_deref()).map_err(|e| {
         let path = config::config_path(args.config.as_deref()).unwrap_or_default();
@@ -197,7 +202,7 @@ fn explain_command(args: &Args, explain: &ExplainArgs) -> Result<i32> {
             let why = reason.unwrap_or_else(|| "no context to connect to".into());
             let names: Vec<&str> = contexts.all.iter().map(|c| c.context.as_str()).collect();
             match names.is_empty() {
-                true => bail!("{why}\nadd one with: {}", k9s_rs::cluster::kube::ADD_CONTEXT),
+                true => bail!("{why}\nadd one with: {}", kpilot::cluster::kube::ADD_CONTEXT),
                 false => bail!("{why}\npass --context with one of: {}", names.join(", ")),
             }
         }
@@ -213,7 +218,7 @@ fn explain_command(args: &Args, explain: &ExplainArgs) -> Result<i32> {
     };
     let cluster = match connected {
         Ok(cluster) => cluster,
-        Err(e) => match e.downcast_ref::<k9s_rs::cluster::exec::ExecFailure>() {
+        Err(e) => match e.downcast_ref::<kpilot::cluster::exec::ExecFailure>() {
             Some(failed) => bail!("{}", failed.line),
             None => return Err(e.context("connecting")),
         },
@@ -225,11 +230,11 @@ fn explain_command(args: &Args, explain: &ExplainArgs) -> Result<i32> {
         all: explain.all,
         namespace: args.namespace.clone().unwrap_or_else(|| cluster.info().namespace.clone()),
     };
-    let now = k9s_rs::model::age::now();
+    let now = kpilot::model::age::now();
     let colour = use_colour(explain.color, tty, no_color);
     let outcome = rt.block_on(explain_cli::run(&cluster, &req, width, colour, now, &mut io::stdout().lock()));
     for e in &outcome.errors {
-        eprintln!("k9s-rs: explain {e}");
+        eprintln!("kpilot: explain {e}");
     }
     rt.shutdown_timeout(Duration::from_millis(200));
     Ok(outcome.exit_code())

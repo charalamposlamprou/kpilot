@@ -7,11 +7,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
-use k9s_rs::app::{App, AppEvent, View};
-use k9s_rs::cluster::fake::FakeCluster;
-use k9s_rs::model::columns::ColumnSet;
-use k9s_rs::model::registry::Registry;
-use k9s_rs::model::row::RowRef;
+use kpilot::app::{App, AppEvent, View};
+use kpilot::cluster::fake::FakeCluster;
+use kpilot::model::columns::ColumnSet;
+use kpilot::model::registry::Registry;
+use kpilot::model::row::RowRef;
 use kube::core::DynamicObject;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
@@ -75,12 +75,12 @@ fn five_thousand_pods() {
     });
 
     let mut term = Terminal::new(TestBackend::new(200, 60)).unwrap();
-    term.draw(|f| k9s_rs::ui::draw(f, &mut app)).unwrap();
+    term.draw(|f| kpilot::ui::draw(f, &mut app)).unwrap();
     let frames = 100;
     let per_frame = time("draw 100 frames, 200x60 (UI thread)", Duration::from_millis(16 * frames), || {
         let start = Instant::now();
         for _ in 0..frames {
-            term.draw(|f| k9s_rs::ui::draw(f, &mut app)).unwrap();
+            term.draw(|f| kpilot::ui::draw(f, &mut app)).unwrap();
         }
         start.elapsed() / frames as u32
     });
@@ -161,14 +161,14 @@ fn pulses_over_five_thousand_pods_and_a_thousand_warnings() {
     }
 
     let mut term = Terminal::new(TestBackend::new(200, 60)).unwrap();
-    term.draw(|f| k9s_rs::ui::draw(f, &mut app)).unwrap();
+    term.draw(|f| kpilot::ui::draw(f, &mut app)).unwrap();
     let screen = format!("{:?}", term.backend().buffer());
     assert!(screen.contains("Pods 5000"), "{screen}");
     let frames = 100;
     let per_frame = time("draw 100 pulses frames, 200x60 (UI)", Duration::from_millis(16 * frames), || {
         let start = Instant::now();
         for _ in 0..frames {
-            term.draw(|f| k9s_rs::ui::draw(f, &mut app)).unwrap();
+            term.draw(|f| kpilot::ui::draw(f, &mut app)).unwrap();
         }
         start.elapsed() / frames as u32
     });

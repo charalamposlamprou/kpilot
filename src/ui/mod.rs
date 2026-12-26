@@ -2,10 +2,12 @@
 //! position and page size, which depend on the terminal's size.
 
 pub mod explain;
+pub mod frame;
 pub mod help;
 pub mod logs;
 pub mod overlay;
 pub mod pulses;
+pub mod sidebar;
 pub mod table;
 pub mod text;
 pub mod theme;
@@ -13,9 +15,9 @@ pub mod xray;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear};
+use ratatui::widgets::{Block, BorderType, Clear};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::overlay::Overlay;
@@ -30,7 +32,6 @@ use crate::feed::WatchHealth;
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let fullscreen = app.fullscreen_now();
     let chrome = u16::from(!app.compact && !fullscreen);
-    let prompt_h = u16::from(app.prompt.is_some());
     let crumbs_h = u16::from(!fullscreen);
     let progress_h = u16::from(!app.in_flight.is_empty());
     let flash_h = u16::from(app.flash.is_some());
@@ -38,45 +39,61 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let credentials_h = u16::from(credential_line(app).is_some());
     // The key grid: two rows, one on a narrow terminal.
     let keys_h = if chrome > 0 { grid_rows(app, frame.area().width) } else { 0 };
-    let [header, prompt, body, crumbs, progress_area, credentials, flash, keys] = Layout::vertical([
-        Constraint::Length(chrome),
-        Constraint::Length(prompt_h),
-        Constraint::Min(0),
-        Constraint::Length(crumbs_h),
-        Constraint::Length(progress_h),
-        Constraint::Length(credentials_h),
-        Constraint::Length(flash_h),
-        Constraint::Length(keys_h),
-    ])
-    .areas(frame.area());
+    let layout = |prompt_h: u16| {
+        Layout::vertical([
+            Constraint::Length(chrome),
+            Constraint::Length(prompt_h),
+            Constraint::Min(0),
+            Constraint::Length(crumbs_h),
+            Constraint::Length(progress_h),
+            Constraint::Length(credentials_h),
+            Constraint::Length(flash_h),
+            Constraint::Length(keys_h),
+        ])
+        .areas::<8>(frame.area())
+    };
+    // The filter keeps a line of its own. The command prompt is a popup, or
+    // that same line where the body is too small for a box.
+    let prompt_h = match app.prompt.as_ref().map(|p| p.kind) {
+        Some(PromptKind::Filter) => 1,
+        Some(PromptKind::Command) if !popup_fits(layout(0)[2]) => 1,
+        _ => 0,
+    };
+    let [header, prompt, body, crumbs, progress_area, credentials, flash, keys] = layout(prompt_h);
+    // The sidebar takes the left of the body; the popup and overlays keep all of it.
+    let side_w = sidebar::width_for(app.sidebar, frame.area().width, app.compact, fullscreen);
+    let [side, main] = Layout::horizontal([Constraint::Length(side_w), Constraint::Min(0)]).areas(body);
     if chrome > 0 {
         draw_header(frame, header, app);
     }
     if prompt_h > 0 {
         draw_prompt(frame, prompt, app);
     }
+    if side_w > 0 {
+        sidebar::draw(frame.buffer_mut(), side, app);
+    }
     let metrics = app.metrics_served();
     let (now, clock, forwards, scoped) = (app.now, app.clock, &app.forwards, app.namespace.as_deref());
     match app.views.last_mut() {
         Some(View::Table(t)) => {
-            let page = table::draw(frame.buffer_mut(), body, t, now, clock, forwards, scoped);
+            let page = table::draw(frame.buffer_mut(), main, t, now, clock, forwards, scoped);
             app.page = page;
         }
-        Some(View::Text(t)) => text::draw(frame.buffer_mut(), body, t),
-        Some(View::Logs(l)) => logs::draw(frame.buffer_mut(), body, l),
-        Some(View::Explain(e)) => explain::draw(frame.buffer_mut(), body, e),
-        Some(View::Xray(x)) => xray::draw(frame.buffer_mut(), body, x),
-        Some(View::Pulses(p)) => pulses::draw(frame.buffer_mut(), body, p, now, metrics, &app.registry),
+        Some(View::Text(t)) => text::draw(frame.buffer_mut(), main, t),
+        Some(View::Logs(l)) => logs::draw(frame.buffer_mut(), main, l),
+        Some(View::Explain(e)) => explain::draw(frame.buffer_mut(), main, e),
+        Some(View::Xray(x)) => xray::draw(frame.buffer_mut(), main, x),
+        Some(View::Pulses(p)) => pulses::draw(frame.buffer_mut(), main, p, now, metrics, &app.registry),
         None => {
             if let Some(name) = app.waiting_for() {
                 let line = Line::styled(crate::app::waiting_text(name), theme::label());
-                frame.render_widget(line, Rect { height: body.height.min(1), ..body });
+                frame.render_widget(line, Rect { height: main.height.min(1), ..main });
             }
         }
     }
-    draw_suggestions(frame, body, app);
+    draw_command_popup(frame, body, app);
     if crumbs_h > 0 {
-        draw_crumbs(frame, crumbs, app);
+        draw_crumbs(frame, crumbs, app, side_w > 0);
     }
     if let Some(p) = app.progress() {
         draw_progress(frame, progress_area, &p);
@@ -178,9 +195,11 @@ fn major_minor(version: &str) -> String {
 /// thing off or shorter.
 #[derive(Clone, Copy)]
 struct Shape {
+    /// The ` kpilot ` chip: the first to give way.
+    brand: bool,
+    /// `cluster · user` after the namespace: the second.
+    who: bool,
     k8s: bool,
-    cluster: bool,
-    user: bool,
     /// `· E error` after the forwards' `⇄ N`.
     pf_errors: bool,
     pf: bool,
@@ -190,6 +209,9 @@ struct Shape {
     /// How far the alias and the namespace may be cut, see [`share`].
     cut: u8,
 }
+
+/// The brand chip in the top bar.
+const BRAND: &str = " kpilot ";
 
 /// How far the alias is cut first…
 const ALIAS_MIN: usize = 12;
@@ -277,15 +299,12 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
         ServerVersion::Known(v) => Some(major_minor(v)),
         _ => None,
     };
-    // The user and the cluster, only where they say something new.
-    let ctx_short = short_name(&app.info.context);
-    let user_short = short_name(&app.info.user);
-    let cluster_short = short_name(&app.info.cluster);
-    let new =
-        |name: &str| !name.is_empty() && !name.eq_ignore_ascii_case(&alias) && !name.eq_ignore_ascii_case(&ctx_short);
-    let user = new(&user_short).then_some(user_short.as_str());
-    let cluster =
-        (new(&cluster_short) && !cluster_short.eq_ignore_ascii_case(&user_short)).then_some(cluster_short.as_str());
+    // The cluster and the user, `cluster · user`; whichever is empty is left out.
+    let who_text = [short_name(&app.info.cluster), short_name(&app.info.user)]
+        .into_iter()
+        .filter(|n| !n.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
     let forwards = app.forwards.len();
     let failing =
         app.forwards.iter().filter(|f| matches!(f.state, crate::model::ports::ForwardState::Error(_))).count();
@@ -322,14 +341,6 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
             let style = if failing > 0 { theme::warn() } else { theme::live() };
             items.push(vec![Span::styled(text, style)]);
         }
-        for (shown, label, value) in [(s.user, "user", user), (s.cluster, "cluster", cluster)] {
-            if let (true, Some(v)) = (shown, value) {
-                items.push(vec![
-                    Span::styled(format!("{label} "), theme::label()),
-                    Span::styled(v.to_owned(), theme::value()),
-                ]);
-            }
-        }
         if let (true, Some(v)) = (s.k8s, &k8s) {
             items.push(vec![Span::styled(format!("k8s {v}"), theme::label())]);
         }
@@ -342,16 +353,20 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
         }
         spans
     };
-    // The left zone's cells besides the alias and the namespace: the
-    // pills' padding and the cell between them.
-    let left_rest = 2 + 1 + 2;
     let (alias_w, ns_w) = (alias.width(), ns.width());
+    let who_w = who_text.width();
+    // The left zone's cells besides the alias and the namespace: the
+    // context pill's padding, the `ns ` label, the cells between the
+    // items, and the brand chip and `cluster · user` while they show.
+    let left_rest = |s: &Shape| {
+        2 + 1 + 3 + if s.brand { BRAND.width() + 1 } else { 0 } + if s.who && who_w > 0 { 2 + who_w } else { 0 }
+    };
 
     let steps: [fn(&mut Shape); 12] = [
         |_| {},
+        |s| s.brand = false,
+        |s| s.who = false,
         |s| s.k8s = false,
-        |s| s.cluster = false,
-        |s| s.user = false,
         |s| s.pf_errors = false,
         |s| s.words = false,
         |s| s.cut = 1,
@@ -362,13 +377,13 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
         |s| s.cut = 4,
     ];
     let mut shape =
-        Shape { k8s: true, cluster: true, user: true, pf_errors: true, pf: true, words: true, age: true, cut: 0 };
+        Shape { brand: true, who: true, k8s: true, pf_errors: true, pf: true, words: true, age: true, cut: 0 };
     let mut fit = None;
     for step in steps {
         step(&mut shape);
         let right_w: usize = right(&shape).iter().map(Span::width).sum();
         // At least one cell between the zones.
-        let budget = width.saturating_sub(left_rest + 1 + right_w);
+        let budget = width.saturating_sub(left_rest(&shape) + 1 + right_w);
         if let Some(cells) = share(budget, alias_w, ns_w, shape.cut) {
             fit = Some(cells);
             break;
@@ -377,11 +392,19 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
     // Still too wide: everything at its last cut, and the left zone's
     // end clipped so the right zone stays whole.
     let (alias_cells, ns_cells) = fit.unwrap_or((alias_w.min(CUT_LAST), ns_w.min(CUT_LAST)));
-    let left = vec![
-        Span::styled(format!(" {} ", cut_start(&alias, alias_cells)), theme::context_pill()),
-        Span::raw(" "),
-        Span::styled(format!(" {} ", cut_start(ns, ns_cells)), theme::ns_pill()),
-    ];
+    let mut left = Vec::new();
+    if shape.brand {
+        left.push(Span::styled(BRAND, theme::brand()));
+        left.push(Span::raw(" "));
+    }
+    left.push(Span::styled(format!(" {} ", cut_start(&alias, alias_cells)), theme::context_pill()));
+    left.push(Span::raw(" "));
+    left.push(Span::styled("ns ", theme::label()));
+    left.push(Span::styled(cut_start(ns, ns_cells), theme::ns_pill()));
+    if shape.who && who_w > 0 {
+        left.push(Span::raw("  "));
+        left.push(Span::styled(who_text, theme::label()));
+    }
     let right = right(&shape);
     let right_w: usize = right.iter().map(Span::width).sum();
     let mut spans = clip(left, width.saturating_sub(right_w + 1));
@@ -422,21 +445,64 @@ fn draw_prompt(frame: &mut Frame, area: Rect, app: &App) {
     frame.set_cursor_position(Position::new(x.min(area.right().saturating_sub(1)), area.y));
 }
 
-/// The suggestions, in a box over the top rows of `body` (the area under
-/// the prompt line, so never on it or off the screen). It shrinks with the
-/// room: a row each, borders included.
-fn draw_suggestions(frame: &mut Frame, body: Rect, app: &App) {
+/// Whether a body of this size has room for the command popup.
+fn popup_fits(body: Rect) -> bool {
+    body.height >= 5 && body.width >= 12
+}
+
+/// The command prompt: a box in the middle of `body`, with the rest of
+/// the body dimmed. Rows: border, input, the suggestions, a blank row, the
+/// footer, border. It shrinks with the room and never leaves `body`.
+fn draw_command_popup(frame: &mut Frame, body: Rect, app: &App) {
     let Some(p) = &app.prompt else { return };
-    if p.suggestions.is_empty() || body.height < 3 || body.width < 12 {
+    if p.kind != PromptKind::Command || !popup_fits(body) {
         return;
     }
-    let rows = p.suggestions.len().min(body.height as usize - 2);
-    let width = body.width.min(60);
-    let area = Rect { x: body.x, y: body.y, width, height: rows as u16 + 2 };
+    frame.buffer_mut().set_style(body, Style::new().add_modifier(Modifier::DIM));
+    let width = body.width.saturating_sub(4).clamp(12, 84).min(body.width);
+    let height = (p.suggestions.len() as u16 + 5).min(body.height - 2);
+    let area = overlay::centered(body, width, height);
     frame.render_widget(Clear, area);
-    let block = Block::bordered().border_style(theme::border());
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(theme::focus())
+        .title(Span::styled(" : command ", theme::focus()));
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    // The input row, with the hint on the right when it fits.
+    let ghost = p.ghost();
+    let spans = vec![
+        Span::styled(": ", theme::key()),
+        Span::styled(p.input.clone(), theme::value()),
+        Span::styled(ghost.clone(), theme::ghost()),
+    ];
+    let typed = 2 + p.input.chars().count();
+    let input_row = Rect { height: 1, ..inner };
+    frame.render_widget(Line::from(spans), input_row);
+    let hint = "tab completes";
+    if typed + ghost.chars().count() + hint.len() + 2 <= inner.width as usize {
+        let w = hint.len() as u16;
+        let at = Rect { x: inner.right() - w, width: w, ..input_row };
+        frame.render_widget(Line::styled(hint, theme::sub()), at);
+    }
+    let x = inner.x + typed as u16;
+    frame.set_cursor_position(Position::new(x.min(inner.right().saturating_sub(1)), inner.y));
+    // The footer, with a blank row above it, when there is room.
+    let rows = (inner.height as usize).saturating_sub(3);
+    if inner.height >= 2 {
+        let footer = Line::from(vec![
+            Span::styled("↑↓", theme::key()),
+            Span::styled(" choose  ", theme::sub()),
+            Span::styled("enter", theme::key()),
+            Span::styled(" open  ", theme::sub()),
+            Span::styled("tab", theme::key()),
+            Span::styled(" complete  ", theme::sub()),
+            Span::styled("esc", theme::key()),
+            Span::styled(" close", theme::sub()),
+        ]);
+        frame.render_widget(footer, Rect { y: inner.bottom() - 1, height: 1, ..inner });
+    }
+    let rows = rows.min(p.suggestions.len());
     // Keep the highlight in view when the list is cut short.
     let first = p.pick.map_or(0, |i| (i + 1).saturating_sub(rows));
     for (row, (i, s)) in p.suggestions.iter().enumerate().skip(first).take(rows).enumerate() {
@@ -458,7 +524,7 @@ fn draw_suggestions(frame: &mut Frame, body: Rect, app: &App) {
         let mut spans = left.spans;
         spans.push(Span::styled(" ".repeat(pad), name));
         spans.push(Span::styled(format!("{tag_text} "), tag));
-        let at = Rect { y: inner.y + row as u16, height: 1, ..inner };
+        let at = Rect { y: inner.y + 1 + row as u16, height: 1, ..inner };
         frame.render_widget(Line::from(spans).style(if picked { theme::selected() } else { Style::new() }), at);
     }
 }
@@ -512,7 +578,7 @@ fn namespace_keys(app: &App) -> Option<Line<'static>> {
 /// The breadcrumb, with the namespace keys on the right. On a narrow
 /// line the keys give way, the last favorite first: the breadcrumb says
 /// where you are.
-fn draw_crumbs(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_crumbs(frame: &mut Frame, area: Rect, app: &App, sidebar: bool) {
     let mut spans = vec![Span::raw(" ")];
     for (i, v) in app.views.iter().enumerate() {
         if i > 0 {
@@ -523,7 +589,8 @@ fn draw_crumbs(frame: &mut Frame, area: Rect, app: &App) {
     }
     let crumbs = Line::from(spans);
     let room = (area.width as usize).saturating_sub(crumbs.width() + 1);
-    let area = match namespace_keys(app) {
+    let keys = if sidebar { None } else { namespace_keys(app) };
+    let area = match keys {
         Some(mut keys) => {
             while keys.width() > room && keys.spans.len() > 2 {
                 keys.spans.truncate(keys.spans.len() - 2);
@@ -646,15 +713,40 @@ fn write(key: &str, what: &str, priority: u8) -> Hint {
     Hint { write: true, ..hint(key, what, priority) }
 }
 
+/// One hint as drawn: with a chip background ` key ` on the chip, a space,
+/// then `what` in the sub colour; without one, `<key> what` as ever.
+fn hint_spans(key: &str, what: &str) -> Vec<Span<'static>> {
+    if theme::current().chip_bg.is_some() {
+        vec![Span::styled(format!(" {key} "), theme::chip()), Span::styled(format!(" {what}"), theme::sub())]
+    } else {
+        vec![Span::styled(format!("<{key}>"), theme::key()), Span::styled(format!(" {what}"), theme::label())]
+    }
+}
+
 impl Hint {
-    /// On the one-line bar: " <key> what ".
-    fn width(&self) -> usize {
-        self.key.width() + self.what.width() + 5
+    /// The spans of the hint, red when it changes the cluster.
+    fn spans(&self) -> Vec<Span<'static>> {
+        let mut spans = hint_spans(&self.key, &self.what);
+        if self.write {
+            for span in &mut spans {
+                span.style = if theme::current().chip_bg.is_some() {
+                    span.style.patch(Style::new().fg(theme::error().fg.unwrap_or_default()))
+                } else {
+                    theme::error()
+                };
+            }
+        }
+        spans
     }
 
-    /// In the grid: "<key> what".
+    /// On the one-line bar: the hint with a space either side.
+    fn width(&self) -> usize {
+        self.cell_width() + 2
+    }
+
+    /// In the grid: the hint alone.
     fn cell_width(&self) -> usize {
-        self.key.width() + self.what.width() + 3
+        Line::from(hint_spans(&self.key, &self.what)).width()
     }
 }
 
@@ -1166,7 +1258,7 @@ fn version_room(version: &Line) -> usize {
 /// The version at the bottom right: `v0.13.0`, or with a newer release out
 /// `v0.13.0 → v0.14.0`, dim but for the new one, in the accent.
 fn version_line(app: &App) -> Line<'static> {
-    let current = format!("v{}", overlay::version());
+    let current = format!("kpilot v{}", overlay::version());
     match &app.newer_release {
         Some(newer) => Line::from(vec![
             Span::styled(format!("{current} → "), theme::label()),
@@ -1244,10 +1336,7 @@ fn grid_lines(g: &KeyGrid, width: usize, version: &Line<'static>) -> [Line<'stat
                 let used = match g.groups[group][c].cells.get(row) {
                     Some(h) => {
                         // Red says it changes the cluster, nothing else.
-                        let (key, what) =
-                            if h.write { (theme::error(), theme::error()) } else { (theme::key(), theme::label()) };
-                        spans.push(Span::styled(format!("<{}>", h.key), key));
-                        spans.push(Span::styled(format!(" {}", h.what), what));
+                        spans.extend(h.spans());
                         h.cell_width()
                     }
                     None => 0,
@@ -1269,9 +1358,17 @@ fn grid_lines(g: &KeyGrid, width: usize, version: &Line<'static>) -> [Line<'stat
 /// " <key> what " after another, as the one-line bar draws them.
 fn hint_line(hints: Vec<Hint>) -> Line<'static> {
     let mut spans = Vec::with_capacity(hints.len() * 2);
-    for Hint { key, what, .. } in hints {
-        spans.push(Span::styled(format!(" <{key}>"), theme::key()));
-        spans.push(Span::styled(format!(" {what} "), theme::label()));
+    let chips = theme::current().chip_bg.is_some();
+    for h in hints {
+        if chips {
+            spans.push(Span::raw(" "));
+            spans.extend(h.spans());
+            spans.push(Span::raw(" "));
+        } else {
+            // Without chips, as ever: write hints are not recoloured here.
+            spans.push(Span::styled(format!(" <{}>", h.key), theme::key()));
+            spans.push(Span::styled(format!(" {} ", h.what), theme::label()));
+        }
     }
     Line::from(spans)
 }

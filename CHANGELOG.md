@@ -131,4 +131,4 @@
 - Argo Rollouts are listed with strategy, step, weight and phase, with explain for paused, aborted or failed rollouts.
 - Built from Kubernetes objects alone: no Argo CD login, and nothing changes if Argo isn't installed.
 
-Earlier versions: https://github.com/charalamposlamprou/k9s-rs/releases
+Earlier versions: https://github.com/charalamposlamprou/kpilot/releases

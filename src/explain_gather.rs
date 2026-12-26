@@ -90,7 +90,7 @@ impl ExplainKinds {
 }
 
 /// `apps/v1` ControllerRevisions, which every cluster serves, for before
-/// the cluster's kinds are known (`k9s-rs explain`).
+/// the cluster's kinds are known (`kpilot explain`).
 pub(crate) fn controller_revisions() -> ResourceKind {
     ResourceKind {
         group: "apps".into(),

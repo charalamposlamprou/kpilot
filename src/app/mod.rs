@@ -21,7 +21,7 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 
 use crate::cluster::{Cluster, ClusterInfo, LogOpts, LogTarget, Usage, UsageKind, WatchParams};
-use crate::config::{Config, GuardAction, Settings, Skin};
+use crate::config::{Config, GuardAction, Settings, SidebarMode, Skin};
 use crate::explain_gather::ExplainKinds;
 use crate::feed::history::HistorySource;
 use crate::feed::{PodCounts, WatchHealth};
@@ -107,7 +107,7 @@ fn usage_kind(t: &TableView) -> Option<UsageKind> {
 }
 
 /// The current context's credential plugin fails: the line shown until
-/// it works, and when it was last tried (on the app's clock). k9s-rs
+/// it works, and when it was last tried (on the app's clock). kpilot
 /// never logs in: it tries the plugin again, quietly, every
 /// [`CREDENTIALS_RETRY`] (less often after a timeout), by connecting anew.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -987,7 +987,7 @@ pub struct App {
     pub config_path: Option<std::path::PathBuf>,
     /// Whether that file exists.
     pub config_exists: bool,
-    /// A failed config save's kept edit (`<file>.k9srs-failed`), if one is
+    /// A failed config save's kept edit (`<file>.kpilot-failed`), if one is
     /// on disk; `:config` says where.
     pub kept_edit: Option<std::path::PathBuf>,
     /// A newer release than this one, such as `v0.14.0`: the key grid's
@@ -1056,6 +1056,8 @@ pub struct App {
     pub page: usize,
     /// Namespaces for 1-9, in the order they were first used.
     pub favorites: Vec<String>,
+    /// When the sidebar shows, from the config.
+    pub sidebar: SidebarMode,
     /// For `:` completion.
     namespace_cache: NamespaceCache,
     /// Opened by `start()`; a picker start keeps it for the first context.
@@ -1117,6 +1119,7 @@ impl App {
             version_asked: false,
             credentials: None,
             settings: Settings { readonly, ..Settings::default() },
+            sidebar: SidebarMode::default(),
             server_version: ServerVersion::Loading,
             registry: Registry::builtin(),
             views: Vec::new(),
@@ -1188,6 +1191,7 @@ impl App {
     /// open Helm values views mask (shown again so).
     pub fn apply_settings(&mut self, settings: Settings) {
         self.readonly = settings.readonly;
+        self.sidebar = settings.sidebar;
         for view in &mut self.views {
             if let View::Text(t) = view
                 && let Some(helm) = t.helm.as_mut()
@@ -1310,14 +1314,14 @@ impl App {
         effects
     }
 
-    /// "k9s-rs: ctx/ns", "k9s-rs: ctx/all"; just "k9s-rs" before a context
+    /// "kpilot: ctx/ns", "kpilot: ctx/all"; just "kpilot" before a context
     /// is picked.
     fn title_text(&self) -> String {
         if self.server_version == ServerVersion::NoContext {
-            return "k9s-rs".into();
+            return "kpilot".into();
         }
         let alias = identity::alias(&self.info.context, &self.settings);
-        format!("k9s-rs: {alias}/{}", self.namespace.as_deref().unwrap_or("all"))
+        format!("kpilot: {alias}/{}", self.namespace.as_deref().unwrap_or("all"))
     }
 
     /// What kind of view is on top, as a small key that compares without
@@ -4910,7 +4914,7 @@ impl App {
             return Vec::new();
         };
         let Some(skin) = Skin::parse(&name.to_lowercase()) else {
-            self.flash_error(format!("unknown skin {name:?} (expected auto, dark, light or high-contrast)"));
+            self.flash_error(format!("unknown skin {name:?} (expected auto, dark, light, high-contrast or classic)"));
             return Vec::new();
         };
         self.settings.skin = skin;

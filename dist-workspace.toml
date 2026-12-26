@@ -14,8 +14,8 @@ ci = "github"
 # editor hand-off use Unix terminal APIs.
 installers = ["shell", "homebrew"]
 # Publish jobs to run in CI. The Homebrew formula is committed to THIS repo
-# (Formula/k9s-rs.rb) by our own job, using the built-in GITHUB_TOKEN, so no
-# personal token is needed. Users: brew tap charalamposlamprou/k9s-rs <repo url>
+# (Formula/kpilot.rb) by our own job, using the built-in GITHUB_TOKEN, so no
+# personal token is needed. Users: brew tap charalamposlamprou/kpilot <repo url>
 publish-jobs = ["./publish-homebrew"]
 # Releases are started by tag-on-merge.yml via workflow_dispatch (a tag pushed
 # with GITHUB_TOKEN can't trigger a workflow; a dispatch can).
@@ -42,6 +42,6 @@ install-updater = false
 aarch64-apple-darwin = "macos-15"
 x86_64-apple-darwin = "macos-15"
 
-# The Homebrew job commits Formula/k9s-rs.rb to this repo, so it needs to push.
+# The Homebrew job commits Formula/kpilot.rb to this repo, so it needs to push.
 [dist.github-custom-job-permissions]
 "publish-homebrew" = { contents = "write" }

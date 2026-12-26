@@ -1,5 +1,0 @@
----
-source: src/ui/tests.rs
-expression: "header_at(&mut gke_staging(), 40)"
----
-" …g-europe-west   shop  ●  READONLY  ⇄ 1"

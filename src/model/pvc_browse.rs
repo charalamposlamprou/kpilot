@@ -76,7 +76,7 @@ pub struct HelperSpec {
     pub name: String,
 }
 
-const PREFIX: &str = "k9s-rs-browse-";
+const PREFIX: &str = "kpilot-browse-";
 /// A Kubernetes name or label value is at most this long.
 const MAX: usize = 63;
 
@@ -87,7 +87,7 @@ fn cut(s: &str, max: usize) -> &str {
     s[..end].trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
 }
 
-/// `k9s-rs-browse-<pvc cut>-<suffix>`, within 63 characters.
+/// `kpilot-browse-<pvc cut>-<suffix>`, within 63 characters.
 pub fn helper_name(pvc: &str, suffix: &str) -> String {
     let room = MAX - PREFIX.len() - 1 - suffix.len();
     format!("{PREFIX}{}-{suffix}", cut(pvc, room))
@@ -117,8 +117,8 @@ pub fn helper_pod(spec: &HelperSpec) -> Pod {
             "name": spec.name,
             "namespace": spec.namespace,
             "labels": {
-                "app.kubernetes.io/managed-by": "k9s-rs",
-                "k9s-rs.io/browse": cut(&spec.pvc, MAX),
+                "app.kubernetes.io/managed-by": "kpilot",
+                "kpilot.io/browse": cut(&spec.pvc, MAX),
             },
         },
         "spec": {

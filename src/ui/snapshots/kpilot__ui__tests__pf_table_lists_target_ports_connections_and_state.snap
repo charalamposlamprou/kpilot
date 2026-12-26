@@ -1,0 +1,15 @@
+---
+source: src/ui/tests.rs
+expression: screen
+---
+" kpilot   dev  ns shop  dev · dev                                        ○ connecting  ⇄ 2 · 1 error"
+"╭ portforwards[2] ───────────────────────────────────────────────────────────── 1 of 2 · 1 failing ╮"
+"│ TARGET↑           LOCAL             REMOTE    CONNECTIONS    STATE                               │"
+"│──────────────────────────────────────────────────────────────────────────────────────────────────│"
+"│▍pod shop/web-1    127.0.0.1:8080    80        2              listening                           │"
+"│ svc shop/api      127.0.0.1:9090    8080      0              error: connection refused           │"
+"│                                                                                                  │"
+"╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" pods(shop) › portforwards                                                                          "
+"  :  command   esc  back  │  ^d  stop │  ?  all keys                                                "
+"  /  filter    ^z  faults │           │  q  quit                                    kpilot v10.10.10"

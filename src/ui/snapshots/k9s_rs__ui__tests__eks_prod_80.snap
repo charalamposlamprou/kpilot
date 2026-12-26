@@ -1,5 +1,0 @@
----
-source: src/ui/tests.rs
-expression: narrow
----
-" payments-eu   payments                 ● live  READONLY  ⇄ 2  user ops-readonly"

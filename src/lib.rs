@@ -1,4 +1,4 @@
-//! k9s-rs: a keyboard-driven terminal UI for Kubernetes.
+//! kpilot: a keyboard-driven terminal UI for Kubernetes.
 //!
 //! The binary is a thin shell around this library, so integration tests can
 //! drive [`app::App`] against a [`cluster::fake::FakeCluster`] without a

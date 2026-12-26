@@ -763,7 +763,7 @@ fn picker_start_then_switch() {
         Default::default(),
     );
     // Nothing reaches a cluster: only the title is set.
-    assert!(matches!(&app.start()[..], [Effect::SetTitle(t)] if t == "k9s-rs"));
+    assert!(matches!(&app.start()[..], [Effect::SetTitle(t)] if t == "kpilot"));
     assert_eq!(top_table(&app).title(), "contexts");
     assert_eq!(top_table(&app).model.len(), 2);
     let flash = app.flash.as_ref().unwrap();
@@ -3065,6 +3065,26 @@ fn config_warnings_are_flashed_once() {
 }
 
 #[test]
+fn a_config_read_from_the_old_location_is_flashed_once_at_start() {
+    let dir = std::env::temp_dir().join(format!("kpilot-app-oldcfg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let old = dir.join("k9s-rs").join("config.toml");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, "").unwrap();
+    let src = crate::config::config_location(Some(&dir), std::path::Path::new("/h")).unwrap();
+    let (_, warnings) = crate::config::load_source(Some(src.clone()), false).unwrap();
+    let mut app = App::connected(FakeCluster::info(), settings(|_| {}), Remembered::default(), StartView::default());
+    app.config_path = Some(src.path().to_path_buf());
+    app.flash_config_warnings(&warnings);
+    let flash = app.flash.as_ref().unwrap();
+    assert_eq!(flash.level, FlashLevel::Warn);
+    let new = dir.join("kpilot").join("config.toml");
+    assert_eq!(flash.text, format!("config read from {}; move it to {}", old.display(), new.display()));
+    assert_eq!(app.config_path.as_deref(), Some(old.as_path()), ":config saves back to the old file");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_start_view_can_be_an_alias() {
     let s = settings(|s| {
         s.aliases = vec![("web".into(), "pods shop app=web".into()), ("d".into(), "deployments".into())];
@@ -3474,27 +3494,27 @@ fn the_title_is_set_at_start_on_ctx_and_on_namespace_change() {
     let mut app = App::new(FakeCluster::info(), "shop".into(), false);
     let effects = app.start();
     // The alias: `kind-dev` is shown as `dev`.
-    assert_eq!(titles(&effects), vec!["k9s-rs: dev/shop"]);
+    assert_eq!(titles(&effects), vec!["kpilot: dev/shop"]);
     // Nothing changed, nothing sent.
     assert!(titles(&type_str(&mut app, "j")).is_empty());
     // All namespaces.
-    assert_eq!(titles(&type_str(&mut app, "0")), vec!["k9s-rs: dev/all"]);
-    assert_eq!(titles(&type_str(&mut app, ":po kube-system\n")), vec!["k9s-rs: dev/kube-system"]);
+    assert_eq!(titles(&type_str(&mut app, "0")), vec!["kpilot: dev/all"]);
+    assert_eq!(titles(&type_str(&mut app, ":po kube-system\n")), vec!["kpilot: dev/kube-system"]);
     let effects = app.update(switched("prod", Settings::default(), Remembered::default()));
-    assert_eq!(titles(&effects), vec!["k9s-rs: prod/kubens"]);
+    assert_eq!(titles(&effects), vec!["kpilot: prod/kubens"]);
     // A long name is shortened; a configured alias wins.
     let arn = "arn:aws:eks:eu-west-1:123456789012:cluster/prod-eu";
     let effects = app.update(switched(arn, Settings::default(), Remembered::default()));
-    assert_eq!(titles(&effects), vec!["k9s-rs: prod-eu/kubens"]);
+    assert_eq!(titles(&effects), vec!["kpilot: prod-eu/kubens"]);
     let s = Settings { alias: Some("payments".into()), ..Settings::default() };
     let effects = app.update(switched(arn, s, Remembered::default()));
-    assert_eq!(titles(&effects), vec!["k9s-rs: payments/kubens"]);
+    assert_eq!(titles(&effects), vec!["kpilot: payments/kubens"]);
 }
 
 #[test]
 fn the_picker_titles_itself_without_a_context() {
     let mut app = App::picker(FakeCluster::new().contexts_list(), false, None, Default::default());
-    assert_eq!(titles(&app.start()), vec!["k9s-rs"]);
+    assert_eq!(titles(&app.start()), vec!["kpilot"]);
 }
 
 #[test]
@@ -4001,7 +4021,7 @@ fn e_in_the_whats_new_view_edits_nothing() {
 fn configured(toml: &str) -> App {
     let mut app = app();
     app.config = crate::config::parse(toml).unwrap().0;
-    app.config_path = Some("/home/me/.config/k9s-rs/config.toml".into());
+    app.config_path = Some("/home/me/.config/kpilot/config.toml".into());
     app.config_exists = true;
     app
 }
@@ -4014,7 +4034,7 @@ fn config_opens_a_view_with_the_file_the_context_and_each_setting() {
     app.config.contexts[0].pattern = format!("*{}*", app.info.context);
     assert!(type_str(&mut app, ":config\n").is_empty());
     let lines = config_lines(&app);
-    assert!(lines[0].ends_with("/home/me/.config/k9s-rs/config.toml"), "{lines:?}");
+    assert!(lines[0].ends_with("/home/me/.config/kpilot/config.toml"), "{lines:?}");
     assert!(lines[1].ends_with(&app.info.context), "{lines:?}");
     let readonly = lines.iter().find(|l| l.starts_with("readonly")).unwrap();
     let squeezed = readonly.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -4046,7 +4066,7 @@ fn config_names_a_newer_release_and_the_update_check() {
     assert!(check.contains("false") && check.contains("(from the top level of the file)"), "{check}");
     app.update(AppEvent::NewerRelease("v0.14.0".into()));
     let lines = config_lines(&app);
-    assert_eq!(lines[2], "newer release: v0.14.0 — brew upgrade k9s-rs", "{lines:?}");
+    assert_eq!(lines[2], "newer release: v0.14.0 — brew upgrade kpilot", "{lines:?}");
     assert_eq!(app.newer_release.as_deref(), Some("v0.14.0"));
 }
 
@@ -4126,7 +4146,7 @@ fn e_in_config_edits_the_file_even_when_read_only() {
     type_str(&mut app, ":config\n");
     let effects = type_str(&mut app, "e");
     let [Effect::EditConfig { path }] = &effects[..] else { panic!("{effects:?}") };
-    assert_eq!(path, &PathBuf::from("/home/me/.config/k9s-rs/config.toml"));
+    assert_eq!(path, &PathBuf::from("/home/me/.config/kpilot/config.toml"));
     assert!(Effect::EditConfig { path: path.clone() }.takes_terminal());
 }
 
@@ -4290,7 +4310,7 @@ fn a_context_switch_keeps_the_flag_and_the_config_file() {
         remembered: Remembered::default(),
     });
     assert!(app.cli_readonly);
-    assert_eq!(app.config_path, Some(PathBuf::from("/home/me/.config/k9s-rs/config.toml")));
+    assert_eq!(app.config_path, Some(PathBuf::from("/home/me/.config/kpilot/config.toml")));
     assert!(app.config_exists);
 }
 
@@ -4388,9 +4408,9 @@ fn config_view_says_where_a_failed_save_kept_the_edit() {
     let mut app = configured("");
     type_str(&mut app, ":config\n");
     assert!(!config_lines(&app).iter().any(|l| l.starts_with("kept edit:")));
-    app.update(AppEvent::KeptEdit(Some("/home/me/.config/k9s-rs/config.toml.k9srs-failed".into())));
+    app.update(AppEvent::KeptEdit(Some("/home/me/.config/kpilot/config.toml.kpilot-failed".into())));
     let lines = config_lines(&app);
-    assert!(lines.contains(&"kept edit: /home/me/.config/k9s-rs/config.toml.k9srs-failed".to_string()), "{lines:?}");
+    assert!(lines.contains(&"kept edit: /home/me/.config/kpilot/config.toml.kpilot-failed".to_string()), "{lines:?}");
     // A later good save leaves the file, so the line stays; only the file
     // being gone (the KeptEdit event with None) clears it.
     reloaded(&mut app, "skin = \"light\"\n", &[]);
@@ -9896,7 +9916,7 @@ mod pulses_view {
 
 use crate::model::pvc_browse::Placement;
 
-const HELPER: &str = "k9s-rs-browse-data-0-abcde";
+const HELPER: &str = "kpilot-browse-data-0-abcde";
 
 fn pvc_app() -> App {
     app_on(":pvc shop\n", "shop", "data-0")
@@ -9925,7 +9945,7 @@ fn b_on_a_pvc_plans_then_confirms_then_browses() {
     app.update(plan(Ok(Placement::Node("n1".into()))));
     assert_eq!(
         confirm_lines(&app),
-        ["Browse PVC shop/data-0? Starts pod k9s-rs-browse-data-0-abcde on n1 with image busybox:1.36, \
+        ["Browse PVC shop/data-0? Starts pod kpilot-browse-data-0-abcde on n1 with image busybox:1.36, \
           volume read-only; deleted when you leave."]
     );
     assert_eq!(typed(&app).0, None);
@@ -9966,7 +9986,7 @@ fn the_browse_confirm_names_any_node_the_configured_image_and_root() {
     app.update(plan(Ok(Placement::Any)));
     assert_eq!(
         confirm_lines(&app),
-        ["Browse PVC shop/data-0? Starts pod k9s-rs-browse-data-0-abcde on any node with image alpine:3.20 as root, \
+        ["Browse PVC shop/data-0? Starts pod kpilot-browse-data-0-abcde on any node with image alpine:3.20 as root, \
           volume read-only; deleted when you leave."]
     );
     let effects = confirm_yes(&mut app);
@@ -10422,7 +10442,7 @@ mod context_delete {
             result: Ok(removal(&current, true, false)),
         });
         let Some(Overlay::Confirm(c)) = &app.overlay else { panic!() };
-        assert_eq!(c.lines.last().unwrap(), "this is the current context; k9s-rs stays connected until you switch");
+        assert_eq!(c.lines.last().unwrap(), "this is the current context; kpilot stays connected until you switch");
         // The kubeconfig's current one, in the picker (nothing connected).
         let name = other_context();
         let mut app = picker_on(&name);
@@ -10430,7 +10450,7 @@ mod context_delete {
         app.update(AppEvent::ContextDeletePlanned { name: name.clone(), result: Ok(removal(&name, false, true)) });
         let Some(Overlay::Confirm(c)) = &app.overlay else { panic!() };
         assert_eq!(c.lines[1..3], [format!("  cluster {name}-cluster"), format!("  user {name}-user")]);
-        assert_eq!(c.lines.last().unwrap(), "this is the current context; k9s-rs stays connected until you switch");
+        assert_eq!(c.lines.last().unwrap(), "this is the current context; kpilot stays connected until you switch");
     }
 
     #[test]
@@ -10500,7 +10520,7 @@ mod context_delete {
         let before = top_table(&app).model.len();
         let remaining: Vec<ClusterInfo> =
             FakeCluster::new().contexts_list().into_iter().filter(|c| c.context != name).collect();
-        let done = format!("deleted context {name} (backup: /tmp/k/config.k9s-rs-20261215-101500.bak)");
+        let done = format!("deleted context {name} (backup: /tmp/k/config.kpilot-20261215-101500.bak)");
         app.update(AppEvent::ContextDeleted { result: Ok(done.clone()), contexts: Some(remaining) });
         let flash = app.flash.as_ref().unwrap();
         assert_eq!((flash.text.as_str(), flash.level), (done.as_str(), FlashLevel::Info));

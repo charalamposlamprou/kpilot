@@ -19,7 +19,7 @@ comments). Examples:
     uv run --with pyte --with pillow scripts/tui_snap.py --out snaps \\
       -s 'pods | wait:Running ; shot' \\
       -s 'explain | wait:Running ; keys:/init-stuck<enter> ; keys:X ; sleep:3 ; shot' \\
-      -- k9s-rs --context kind-local-k8s-cluster --readonly -n broken pods
+      -- kpilot --context kind-local-k8s-cluster --readonly -n broken pods
 
 Each launch gets a clean environment (PATH, HOME, KUBECONFIG, LANG kept;
 fresh XDG_* dirs) so the user's TUI config doesn't leak in, unless
@@ -126,7 +126,7 @@ def environment(keep):
         return dict(os.environ), None
     tmp = tempfile.mkdtemp(prefix="tui_snap.")
     env = {k: os.environ[k] for k in ("PATH", "HOME", "KUBECONFIG", "LANG", "LC_ALL") if k in os.environ}
-    env.update(TERM="xterm-256color", COLORTERM="truecolor", K9SRS_NO_UPDATE_CHECK="1")
+    env.update(TERM="xterm-256color", COLORTERM="truecolor", KPILOT_NO_UPDATE_CHECK="1")
     for x in ("CONFIG", "DATA", "STATE", "CACHE"):
         env[f"XDG_{x}_HOME"] = os.path.join(tmp, x.lower())
     return env, tmp

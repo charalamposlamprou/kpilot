@@ -1,0 +1,18 @@
+---
+source: src/ui/tests.rs
+expression: "render_at(&mut app, 100, 14)"
+---
+" kpilot   dev  ns shop  dev · dev                                                             ● live"
+"╭ yaml shop/db ────────────────────────────────────────────────────────────────────────────────────╮"
+"│loading…                                                                                          │"
+"│                                                                                                  │"
+"│                        ╭ Reveal secret ─────────────────────────────────╮                        │"
+"│                        │Show the decoded values of secret shop/db?      │                        │"
+"│                        │They stay on screen until you leave this view.  │                        │"
+"│                        │                                                │                        │"
+"│                        │             [ Cancel ]     Reveal              │                        │"
+"│                        │                                                │                        │"
+"╰────────────────────────╰────────────────────────────────────────────────╯────────────────────────╯"
+" secrets(shop) › yaml shop/db                                                                       "
+"                                                                                                    "
+"                                                                                    kpilot v10.10.10"

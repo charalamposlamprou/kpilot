@@ -244,7 +244,7 @@ pub const NO_PAIRS_REASON: &str = "the kubeconfig has no contexts, and no cluste
 /// How to add a context, for when there's nothing to connect to.
 pub const ADD_CONTEXT: &str = "kubectl config set-context NAME --cluster CLUSTER --user USER";
 
-/// The kubeconfig as k9s-rs uses it, for listing and connecting alike, so
+/// The kubeconfig as kpilot uses it, for listing and connecting alike, so
 /// the two agree.
 struct Loaded {
     kubeconfig: Kubeconfig,
@@ -610,7 +610,7 @@ impl Cluster for KubeCluster {
     }
 
     async fn delete_helper(&self, namespace: &str, name: &str) -> Result<(), ClusterError> {
-        // No `writable()`: cleanup of what k9s-rs created is never refused.
+        // No `writable()`: cleanup of what kpilot created is never refused.
         let api: Api<Pod> = Api::namespaced(self.client.clone(), namespace);
         match api.delete(name, &DeleteParams::background()).await {
             Ok(_) => Ok(()),
@@ -1360,7 +1360,7 @@ users:
 
     #[tokio::test]
     async fn a_pair_beside_a_real_context_connects_and_nothing_is_written() {
-        let dir = std::env::temp_dir().join(format!("k9srs-pair-ctx-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-pair-ctx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("kubeconfig");
@@ -1408,7 +1408,7 @@ users:
 
     #[tokio::test]
     async fn a_pair_connects_by_the_cluster_name_and_the_kubeconfig_is_never_written() {
-        let dir = std::env::temp_dir().join(format!("k9srs-pair-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-pair-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (path, ran) = (dir.join("kubeconfig"), dir.join("ran"));
@@ -1549,7 +1549,7 @@ users:
 
     #[tokio::test]
     async fn a_credential_plugin_runs_on_connect_not_on_prepare() {
-        let dir = std::env::temp_dir().join(format!("k9srs-exec-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-exec-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (path, ran) = (dir.join("kubeconfig"), dir.join("ran"));
         let kubeconfig = format!(
@@ -1595,7 +1595,7 @@ users:
     /// [`exec_kubeconfig`] with `extra` lines in the plugin's entry (args,
     /// env), indented as they are there.
     fn exec_kubeconfig_with(name: &str, plugin_body: &str, extra: &str) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("k9srs-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let aws = crate::cluster::exec::tests::script(&dir, "aws", plugin_body);
@@ -1701,7 +1701,7 @@ users:
 
     #[tokio::test]
     async fn an_sso_profiles_failure_says_to_run_aws_sso_login_and_never_runs_it() {
-        let dir = std::env::temp_dir().join(format!("k9srs-sso-config-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-sso-config-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let config = dir.join("aws-config");
         std::fs::write(
@@ -1818,7 +1818,7 @@ users:
 
     #[tokio::test]
     async fn connect_reads_server_url() {
-        let dir = std::env::temp_dir().join(format!("k9srs-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("kubeconfig");
         std::fs::write(&path, KUBECONFIG).unwrap();
@@ -1854,7 +1854,7 @@ users:
     /// A kubeconfig whose server isn't there: a write that isn't refused
     /// fails fast (nothing listens on port 1).
     fn unreachable_kubeconfig(name: &str) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("k9srs-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("kubeconfig");
         std::fs::write(
@@ -1965,7 +1965,7 @@ users:
 
     #[tokio::test]
     async fn a_pair_is_followed_like_a_context() {
-        let dir = std::env::temp_dir().join(format!("k9srs-follow-pair-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-follow-pair-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("kubeconfig");
         let file = |port: u16| {
@@ -1986,7 +1986,7 @@ users:
 
     #[test]
     fn the_fingerprint_is_the_same_on_every_read() {
-        let dir = std::env::temp_dir().join(format!("k9srs-follow-stable-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-follow-stable-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("kubeconfig");
         // As `aws eks update-kubeconfig` writes it: an exec env (a map in kube).

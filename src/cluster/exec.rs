@@ -3,9 +3,9 @@
 //!
 //! kube runs a plugin with the terminal's stdin and stderr unless the
 //! kubeconfig says `interactiveMode: Never`, on connect and again on every
-//! token refresh. k9s-rs always tells it so, in memory ([`quiet`]): kube
+//! token refresh. kpilot always tells it so, in memory ([`quiet`]): kube
 //! then closes the plugin's stdin and captures its stderr, and the TUI is
-//! never written over. k9s-rs never logs in and never runs anything but
+//! never written over. kpilot never logs in and never runs anything but
 //! the plugin: a failure says what to run ([`ExecFailure::line`]), and the
 //! TUI tries the plugin again by itself.
 
@@ -73,7 +73,7 @@ impl Plugin {
     }
 }
 
-/// k9s-rs's environment, as the line reads it. A unit test never sees the
+/// kpilot's environment, as the line reads it. A unit test never sees the
 /// user's, so never reads their `~/.aws/config`.
 fn process_env(name: &str) -> Option<String> {
     if cfg!(test) {
@@ -107,7 +107,7 @@ pub fn aws_credentials_failed(message: &str) -> bool {
     AWS_CREDENTIAL_TEXTS.iter().any(|t| message.contains(t))
 }
 
-/// The line a plugin's failure is shown as. `env` reads k9s-rs's own
+/// The line a plugin's failure is shown as. `env` reads kpilot's own
 /// environment (`AWS_PROFILE`, `AWS_CONFIG_FILE`, `HOME`).
 /// - an `aws` plugin that ran, whose profile is an SSO one, and said its
 ///   credentials ran out (or nothing at all): what logs in again,
@@ -143,7 +143,7 @@ pub fn credential_line(
 
 /// The AWS profile an `aws` plugin runs with: `--profile` in its args, else
 /// `AWS_PROFILE`, else `AWS_DEFAULT_PROFILE` (each the plugin's env's, else
-/// k9s-rs's, `env`), else `default`.
+/// kpilot's, `env`), else `default`.
 pub fn aws_profile(exec: &ExecConfig, env: &dyn Fn(&str) -> Option<String>) -> String {
     let args: Vec<&String> = exec.args.iter().flatten().collect();
     let from_args = args.iter().enumerate().find_map(|(i, a)| match a.strip_prefix("--profile") {
@@ -151,7 +151,7 @@ pub fn aws_profile(exec: &ExecConfig, env: &dyn Fn(&str) -> Option<String>) -> S
         Some(rest) => rest.strip_prefix('=').map(str::to_owned),
         None => None,
     });
-    // What the plugin sees: its own env over k9s-rs's.
+    // What the plugin sees: its own env over kpilot's.
     let set = |p: &String| !p.is_empty();
     let seen = |name: &str| plugin_env(exec, name).filter(set).or_else(|| env(name).filter(set));
     from_args
@@ -167,7 +167,7 @@ fn plugin_env(exec: &ExecConfig, wanted: &str) -> Option<String> {
 }
 
 /// The plugin's AWS profile, when the AWS config file (`AWS_CONFIG_FILE`,
-/// the plugin's else k9s-rs's, else `~/.aws/config`) has `sso_start_url`
+/// the plugin's else kpilot's, else `~/.aws/config`) has `sso_start_url`
 /// or `sso_session` in its section. Only that file is read.
 pub fn sso_profile(exec: &ExecConfig, env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
     let profile = aws_profile(exec, env);
@@ -282,7 +282,7 @@ pub enum Credential {
     /// A bearer token, and when it expires (never, if not said).
     Token { token: String, expires: Option<k8s_openapi::jiff::Timestamp> },
     /// A client certificate: kube's own exec support handles those (in
-    /// its TLS setup), so k9s-rs leaves them to it.
+    /// its TLS setup), so kpilot leaves them to it.
     Certificate,
 }
 
@@ -430,7 +430,7 @@ impl Cached {
     }
 }
 
-/// k9s-rs's own exec auth for a plugin that hands out tokens: kube's runs
+/// kpilot's own exec auth for a plugin that hands out tokens: kube's runs
 /// the plugin three times per client (for the token, and twice more in
 /// its TLS setup, in case it hands out a certificate), and again for every
 /// request once its token is within 60 s of expiring. This runs it once
@@ -719,7 +719,7 @@ pub(crate) mod tests {
 
     /// A fresh temp dir for one test.
     fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("k9srs-exec-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("kpilot-exec-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -794,7 +794,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_plugin_that_cannot_start_says_so() {
-        let missing = Path::new("/nonexistent/k9srs/aws");
+        let missing = Path::new("/nonexistent/kpilot/aws");
         let mut config = config_with(Some(exec_config(missing, None)));
         quiet(&mut config);
         let err = kube::Client::try_from(config).err().expect("the plugin can't start");
@@ -1073,7 +1073,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_missing_plugin_says_how_to_install_it() {
-        let mut exec = exec_config(Path::new("/nonexistent/k9srs/aws"), None);
+        let mut exec = exec_config(Path::new("/nonexistent/kpilot/aws"), None);
         exec.install_hint = Some("Install the AWS CLI: https://aws.amazon.com/cli/\n".into());
         let (message, ran) = run_quiet(&exec).unwrap_err();
         assert_eq!(message, "aws: command not found. Install the AWS CLI: https://aws.amazon.com/cli/");
@@ -1127,7 +1127,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// k9s-rs's environment, as given: never the real one.
+    /// kpilot's environment, as given: never the real one.
     fn env_of(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let vars: Vec<(String, String)> = vars.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect();
         move |n| vars.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone())
@@ -1211,7 +1211,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_profile_comes_from_the_args_else_the_plugins_env_else_k9s_rss_else_default() {
+    fn the_profile_comes_from_the_args_else_the_plugins_env_else_kpilots_else_default() {
         let get_token = ["eks", "get-token", "--cluster-name", "demo", "--profile", "from-args"];
         let env = [("AWS_PROFILE", "from-env"), ("AWS_REGION", "eu-central-1")];
         let process = env_of(&[("AWS_PROFILE", "from-process")]);
@@ -1223,7 +1223,7 @@ pub(crate) mod tests {
         assert_eq!(aws_profile(&aws_exec("aws", &get_token[..4], &[("AWS_PROFILE", "")]), &process), "from-process");
         assert_eq!(aws_profile(&aws_exec("aws", &get_token[..4], &[]), &env_of(&[])), "default");
         // AWS_DEFAULT_PROFILE after AWS_PROFILE, as the AWS CLI reads them:
-        // the plugin's env over k9s-rs's for each.
+        // the plugin's env over kpilot's for each.
         let fallback = [("AWS_DEFAULT_PROFILE", "from-default")];
         assert_eq!(aws_profile(&aws_exec("aws", &[], &fallback), &process), "from-process");
         assert_eq!(aws_profile(&aws_exec("aws", &[], &fallback), &env_of(&[])), "from-default");
@@ -1243,7 +1243,7 @@ pub(crate) mod tests {
         let args = ["eks", "get-token", "--cluster-name", "demo"];
         let line = |exec: &ExecConfig, env: &[(&str, &str)]| credential_line(Some(exec), message, true, &env_of(env));
         let in_config = [("AWS_CONFIG_FILE", file.as_str())];
-        // From the args, the plugin's env, k9s-rs's env, or the default.
+        // From the args, the plugin's env, kpilot's env, or the default.
         let exec = aws_exec("aws", &["eks", "get-token", "--profile", "dev-admin"], &[]);
         assert_eq!(
             line(&exec, &in_config),
@@ -1263,7 +1263,7 @@ pub(crate) mod tests {
         // The plugin's own AWS_CONFIG_FILE wins.
         let exec = aws_exec("aws", &args, &[("AWS_CONFIG_FILE", &file), ("AWS_PROFILE", "dev-admin")]);
         assert_eq!(
-            line(&exec, &[("AWS_CONFIG_FILE", "/nonexistent/k9srs")]),
+            line(&exec, &[("AWS_CONFIG_FILE", "/nonexistent/kpilot")]),
             "AWS credentials expired or missing: run aws sso login --profile dev-admin"
         );
         // ~/.aws/config, under HOME.

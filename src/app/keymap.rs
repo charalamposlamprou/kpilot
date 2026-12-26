@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(table(k(KeyCode::Left)), Some(Action::ColumnsLeft));
         assert_eq!(table(shifted(KeyCode::Right)), Some(Action::ColumnsEnd));
         assert_eq!(table(shifted(KeyCode::Left)), Some(Action::ColumnsStart));
-        // H and L are not column keys, nor anything else (k9s-rs never
+        // H and L are not column keys, nor anything else (kpilot never
         // logs in), and l is still logs.
         assert_eq!(table(shift('L')), None);
         assert_eq!(table(c('l')), Some(Action::Logs));

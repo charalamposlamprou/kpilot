@@ -1,4 +1,4 @@
-//! `k9s-rs explain` with an `aws` plugin whose credentials ran out: it
+//! `kpilot explain` with an `aws` plugin whose credentials ran out: it
 //! never logs in, and exits 2 with the line the TUI shows. Temp files and
 //! a fake `aws` only: never the user's kubeconfig or AWS config.
 
@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 /// `stderr`, a kubeconfig whose user runs it with `env`, and an AWS config
 /// with an SSO profile `dev-admin` and a static one `static`.
 fn setup(name: &str, stderr: &str, env: &str) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("k9srs-explain-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kpilot-explain-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let aws = dir.join("aws");
@@ -42,7 +42,7 @@ fn setup(name: &str, stderr: &str, env: &str) -> (PathBuf, PathBuf) {
 /// Runs `explain` with HOME and the AWS config in `dir`: its exit status
 /// and stderr.
 fn explain(dir: &Path, kubeconfig: &Path) -> (Option<i32>, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_k9s-rs"))
+    let out = Command::new(env!("CARGO_BIN_EXE_kpilot"))
         .args(["--kubeconfig", kubeconfig.to_str().unwrap(), "--log-file", dir.join("log").to_str().unwrap()])
         .args(["explain", "pod/web", "-n", "shop"])
         .env("HOME", dir)
@@ -70,7 +70,7 @@ fn explain_says_to_run_aws_sso_login_for_an_sso_profile_and_never_runs_it() {
     );
     let (code, stderr) = explain(&dir, &kubeconfig);
     assert_eq!(code, Some(2), "{stderr}");
-    assert_eq!(stderr.trim(), "k9s-rs: AWS credentials expired or missing: run aws sso login --profile dev-admin");
+    assert_eq!(stderr.trim(), "kpilot: AWS credentials expired or missing: run aws sso login --profile dev-admin");
     assert_eq!(runs(&dir), ["eks get-token --cluster-name demo"], "the plugin only, once, quietly");
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -86,7 +86,7 @@ fn explain_says_what_aws_said_when_the_credentials_ran_out_otherwise() {
     assert_eq!(code, Some(2), "{stderr}");
     assert_eq!(
         stderr.trim(),
-        "k9s-rs: AWS credentials expired or missing: error retrieving credentials: operation error STS: GetCallerIdentity"
+        "kpilot: AWS credentials expired or missing: error retrieving credentials: operation error STS: GetCallerIdentity"
     );
     assert!(runs(&dir).iter().all(|r| !r.contains("sso")), "{:?}", runs(&dir));
     std::fs::remove_dir_all(dir).unwrap();

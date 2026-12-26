@@ -1,0 +1,18 @@
+---
+source: src/ui/tests.rs
+expression: "render_at(&mut app, 100, 14)"
+---
+" kpilot   dev  ns shop  dev · dev                                                             ● live"
+"╭ pods(shop)[1] ─────────────────────────────────────────────────────────────────────────── 1 of 1 ╮"
+"│ NAME↑    READY      STATUS       RESTARTS  IP          NODE      AGE                             │"
+"│────────────────────────────────╭ Delete ────────────────────────╮────────────────────────────────│"
+"│▍web-1    1/1      ● Running    │Delete pod shop/web-1?          │45s                             │"
+"│                                │                                │                                │"
+"│                                │type web-1 to confirm: web      │                                │"
+"│                                │                                │                                │"
+"│                                │     [ Cancel ]     Delete      │                                │"
+"│                                │                                │                                │"
+"╰────────────────────────────────╰────────────────────────────────╯────────────────────────────────╯"
+" pods(shop)                                         <0> all  <1> shop  <2> default  <3> kube-system "
+"                                                                                                    "
+"                                                                                    kpilot v10.10.10"

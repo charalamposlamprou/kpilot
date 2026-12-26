@@ -59,7 +59,7 @@ fn error_header(err: &str) -> String {
 /// A directory only we can read: the file may hold a Secret's data.
 fn private_dir() -> io::Result<PathBuf> {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("k9s-rs-edit-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("kpilot-edit-{}-{nanos}", std::process::id()));
     fs::DirBuilder::new().mode(0o700).create(&dir)?;
     Ok(dir)
 }
@@ -193,7 +193,7 @@ fn edit_config_with(editor: &[String], path: &Path) -> Result<ConfigEdit, String
     // same permissions), else in a private temp dir, so that a missing
     // directory is only made by a save.
     let (copy, temp_dir) = match path.parent().filter(|d| d.is_dir()) {
-        Some(dir) => (dir.join(format!(".{name}.k9s-rs-edit-{}.toml", std::process::id())), None),
+        Some(dir) => (dir.join(format!(".{name}.kpilot-edit-{}.toml", std::process::id())), None),
         None => {
             let dir = private_dir().map_err(|e| format!("creating a temp dir: {e}"))?;
             (dir.join(&name), Some(dir))
@@ -212,7 +212,7 @@ fn edit_config_with(editor: &[String], path: &Path) -> Result<ConfigEdit, String
 }
 
 /// A save that failed after the text parsed: the edit is kept for the
-/// user, as `<file>.k9srs-failed` beside the config, else in the editor's
+/// user, as `<file>.kpilot-failed` beside the config, else in the editor's
 /// copy (`keep_copy`). The error names where it is.
 fn keep_failed_edit(path: &Path, copy: &Path, body: &str, err: io::Error, keep_copy: &mut bool) -> String {
     let beside = config::failed_edit_path(path);
@@ -362,7 +362,7 @@ pub async fn shell(cluster: &dyn Cluster, target: &LogTarget, command: &str) -> 
         None => format!("{}/{}", target.namespace, target.pod),
     };
     let mut out = tokio::io::stdout();
-    let _ = out.write_all(format!("k9s-rs: shell in {where_}; exit it to come back\r\n").as_bytes()).await;
+    let _ = out.write_all(format!("kpilot: shell in {where_}; exit it to come back\r\n").as_bytes()).await;
     let mut proc = cluster.shell(target, command, size).await.map_err(|e| format!("shell in {where_}: {e}"))?;
     terminal::enable_raw_mode().map_err(|e| e.to_string())?;
     let res = pump(&mut proc).await;
@@ -451,7 +451,7 @@ mod tests {
     /// An "editor" that runs a sed script on the file, from a shell script
     /// in a temp dir.
     fn with_editor<T>(sed: &str, f: impl FnOnce() -> T) -> T {
-        let dir = std::env::temp_dir().join(format!("k9srs-ed-{}-{}", std::process::id(), sed.len()));
+        let dir = std::env::temp_dir().join(format!("kpilot-ed-{}-{}", std::process::id(), sed.len()));
         fs::create_dir_all(&dir).unwrap();
         let script = dir.join("ed.sh");
         fs::write(&script, format!("#!/bin/sh\nsed -i.bak '{sed}' \"$1\"\n")).unwrap();
@@ -610,7 +610,7 @@ mod tests {
 
     impl Fake {
         fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("k9srs-cfged-{}-{name}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("kpilot-cfged-{}-{name}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(dir.join("ed")).unwrap();
             let script = dir.join("ed").join("ed.sh");
@@ -704,14 +704,16 @@ mod tests {
         assert_eq!(fake.rounds(), 2);
         let second = fake.saw(2);
         assert!(
-            second.starts_with("# error: skin: unknown skin \"pink\" (expected auto, dark, light or high-contrast)\n"),
+            second.starts_with(
+                "# error: skin: unknown skin \"pink\" (expected auto, dark, light, high-contrast or classic)\n"
+            ),
             "{second}"
         );
         assert!(second.ends_with("\nskin = \"pink\"\n"), "{second}");
         assert_eq!(
             res,
             Ok(ConfigEdit::Discarded(
-                "skin: unknown skin \"pink\" (expected auto, dark, light or high-contrast)".into()
+                "skin: unknown skin \"pink\" (expected auto, dark, light, high-contrast or classic)".into()
             ))
         );
         assert_eq!(fs::read(&path).unwrap(), original.as_bytes(), "byte-identical");
@@ -750,7 +752,7 @@ mod tests {
     #[test]
     fn a_missing_file_starts_from_the_template_and_its_dir_is_made_only_on_save() {
         let fake = Fake::new("missing");
-        let path = fake.dir.join("k9s-rs").join("config.toml");
+        let path = fake.dir.join("kpilot").join("config.toml");
         assert_eq!(fake.edit(&path), Ok(ConfigEdit::Unchanged));
         assert_eq!(fake.saw(1), crate::config::TEMPLATE);
         assert!(!path.parent().unwrap().exists(), "no dir for an unchanged template");
@@ -761,7 +763,7 @@ mod tests {
         let Ok(ConfigEdit::Saved(config, _, false)) = fake.edit(&path) else { panic!() };
         assert_eq!(config.readonly, Some(true));
         assert_eq!(fs::read_to_string(&path).unwrap(), "readonly = true\n");
-        assert_eq!(fake.left_in(&fake.dir), ["k9s-rs"]);
+        assert_eq!(fake.left_in(&fake.dir), ["kpilot"]);
     }
 
     /// A config written by v0.35: its help, then the user's own section.
@@ -874,12 +876,12 @@ mod tests {
         fake.round(1, "skin = \"light\"\n");
         let err = fake.edit(&path).unwrap_err();
         fs::set_permissions(&store, fs::Permissions::from_mode(0o755)).unwrap();
-        let kept = fake.dir.join("config.toml.k9srs-failed");
+        let kept = fake.dir.join("config.toml.kpilot-failed");
         assert!(err.contains(&format!("saving {}", path.display())), "{err}");
         assert!(err.contains(&format!("your edit is in {}", kept.display())), "{err}");
         assert_eq!(fs::read_to_string(&kept).unwrap(), "skin = \"light\"\n");
         assert_eq!(fs::read_to_string(&path).unwrap(), "skin = \"dark\"\n", "the real file is untouched");
-        assert_eq!(fake.left_in(&fake.dir), ["config.toml", "config.toml.k9srs-failed", "store"]);
+        assert_eq!(fake.left_in(&fake.dir), ["config.toml", "config.toml.kpilot-failed", "store"]);
     }
 
     #[test]
@@ -893,11 +895,11 @@ mod tests {
         let path = fake.dir.join("config.toml");
         std::os::unix::fs::symlink(store.join("k9s.toml"), &path).unwrap();
         // The usual place is taken by a directory.
-        fs::create_dir_all(fake.dir.join("config.toml.k9srs-failed")).unwrap();
+        fs::create_dir_all(fake.dir.join("config.toml.kpilot-failed")).unwrap();
         fake.round(1, "skin = \"light\"\n");
         let err = fake.edit(&path).unwrap_err();
         fs::set_permissions(&store, fs::Permissions::from_mode(0o755)).unwrap();
-        let copy = fake.dir.join(format!(".config.toml.k9s-rs-edit-{}.toml", std::process::id()));
+        let copy = fake.dir.join(format!(".config.toml.kpilot-edit-{}.toml", std::process::id()));
         assert!(err.contains(&format!("your edit is in {}", copy.display())), "{err}");
         assert_eq!(fs::read_to_string(&copy).unwrap(), "skin = \"light\"\n");
         assert_eq!(fs::read_to_string(&path).unwrap(), "skin = \"dark\"\n");

@@ -1,0 +1,14 @@
+---
+source: src/ui/tests.rs
+expression: out
+---
+" kpilot   dev  ns shop  dev · dev                                                                                           ● live  k8s 1.35"
+"╭ pods(shop)[no access] ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
+"│ NAME↑   READY      STATUS      RESTARTS  IP    NODE    AGE                                                                               │"
+"│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│"
+"│ no access: list pods in shop                                                                                                             │"
+"│ pods is forbidden: User "dev" cannot list resource "pods" in API group "" in the namespace "shop"                                        │"
+"╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" pods(shop)                                                                                 <0> all  <1> shop  <2> default  <3> kube-system "
+"  :  command   ^z  faults │  ?  all keys                                                                                                    "
+"  /  filter               │  q  quit                                                                                        kpilot v10.10.10"

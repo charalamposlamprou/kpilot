@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use crate::model::registry::ResourceKind;
 
-/// `$XDG_CACHE_HOME/k9s-rs/<context>/discovery.json`, `~/.cache` by default.
+/// `$XDG_CACHE_HOME/kpilot/<context>/discovery.json`, `~/.cache` by default.
 pub fn discovery_path(context: &str) -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .filter(|v| !v.is_empty())
@@ -14,7 +14,7 @@ pub fn discovery_path(context: &str) -> Option<PathBuf> {
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
     let dir: String =
         context.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.".contains(c) { c } else { '_' }).collect();
-    Some(base.join("k9s-rs").join(dir).join("discovery.json"))
+    Some(base.join("kpilot").join(dir).join("discovery.json"))
 }
 
 pub fn load(path: &PathBuf) -> Option<Vec<ResourceKind>> {
@@ -39,7 +39,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let dir = std::env::temp_dir().join(format!("k9srs-cache-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kpilot-cache-{}", std::process::id()));
         let path = dir.join("ctx").join("discovery.json");
         let kinds = Registry::builtin().kinds().to_vec();
         save(&path, &kinds);

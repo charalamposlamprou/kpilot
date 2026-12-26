@@ -1,0 +1,10 @@
+---
+source: src/ui/tests.rs
+expression: screen
+---
+" kpilot   prod  ns default  dev · dev                                                                                                 ● live  READONLY  k8s 1.35"
+"╭ pods(default)[…] ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
+"╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" pods(default)                                                                                                            <0> all  <1> default  <2> kube-system "
+"  enter  open   /  filter    J  owner    │  E  events      y  yaml   l  logs   F  forward   x  xray │ read-only              │  ?  all keys                     "
+"  :  command    ^z  faults   space  mark │  X  explain     d  desc             c  copy              │                        │  q  quit         kpilot v10.10.10"

@@ -1,0 +1,5 @@
+---
+source: src/ui/tests.rs
+expression: "header_at(&mut app, 80)"
+---
+" prod-payments-eu  ns payments                   ● live  READONLY  ⇄ 2  k8s 1.31"

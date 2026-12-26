@@ -1,6 +1,6 @@
-//! What k9s-rs remembers between runs: per context, the namespaces on the
+//! What kpilot remembers between runs: per context, the namespaces on the
 //! 1-9 keys and the last one used. Our own TOML, in
-//! `$XDG_STATE_HOME/k9s-rs/state.toml`.
+//! `$XDG_STATE_HOME/kpilot/state.toml`.
 //!
 //! Losing it costs little, so a missing or broken file is an empty state
 //! and a failed save is only logged.
@@ -35,12 +35,54 @@ pub struct State {
     pub last_version: Option<String>,
 }
 
-/// `$XDG_STATE_HOME/k9s-rs/state.toml`, falling back to `~/.local/state`,
+/// `$XDG_STATE_HOME/kpilot/state.toml`, falling back to `~/.local/state`,
 /// like the log; `None` when neither variable is set (nothing is
-/// remembered then).
+/// remembered then). A `state.toml` left by k9s-rs is not moved here: see
+/// [`migrate_state_file`].
 pub fn state_path() -> Option<PathBuf> {
     let base = crate::config::base_dir(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"), ".local/state")?;
-    Some(base.join("k9s-rs").join("state.toml"))
+    Some(base.join("kpilot").join("state.toml"))
+}
+
+/// Where k9s-rs kept the file that is now at `new`: the same name in the
+/// sibling `k9s-rs` directory.
+pub(crate) fn legacy_path(new: &Path) -> Option<PathBuf> {
+    Some(new.parent()?.parent()?.join("k9s-rs").join(new.file_name()?))
+}
+
+/// The path to use for the state file `new`: moves k9s-rs's copy there
+/// when `new` is absent and the old one exists (once: afterwards `new`
+/// exists). If the move fails (a read-only directory, say) the old file
+/// is still the one to use, so the state isn't lost; any other case gives
+/// `new`.
+pub fn migrate_state_file(old: &Path, new: &Path) -> std::io::Result<PathBuf> {
+    if new.exists() || !old.exists() {
+        return Ok(new.to_path_buf());
+    }
+    let moved = new.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::rename(old, new));
+    match moved {
+        Ok(()) => Ok(new.to_path_buf()),
+        // Another process moved it first: its copy is the one.
+        Err(_) if new.exists() => Ok(new.to_path_buf()),
+        Err(e) => {
+            tracing::warn!(old = %old.display(), new = %new.display(), "moving the state file: {e}");
+            Ok(old.to_path_buf())
+        }
+    }
+}
+
+/// [`state_path`], with k9s-rs's `state.toml` moved to it first.
+pub fn migrated_state_path() -> Option<PathBuf> {
+    let new = state_path()?;
+    Some(migrate_beside(&new))
+}
+
+/// `new`, or k9s-rs's copy of that file if it couldn't be moved.
+pub(crate) fn migrate_beside(new: &Path) -> PathBuf {
+    match legacy_path(new) {
+        Some(old) => migrate_state_file(&old, new).unwrap_or_else(|_| new.to_path_buf()),
+        None => new.to_path_buf(),
+    }
 }
 
 /// The state at `path`; empty if the file is missing or broken (logged).
@@ -81,7 +123,7 @@ fn with_suffix(path: &Path, ext: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// `<path>.lock`: held by the copy of k9s-rs that is saving.
+/// `<path>.lock`: held by the copy of kpilot that is saving.
 pub(crate) fn lock_path(path: &Path) -> PathBuf {
     with_suffix(path, ".lock")
 }
@@ -92,7 +134,7 @@ fn backup_path(path: &Path) -> PathBuf {
 }
 
 /// Sets `context`'s entry in the state file at `path`, keeping the others:
-/// another k9s-rs may have saved its own context since we loaded. Under a
+/// another kpilot may have saved its own context since we loaded. Under a
 /// lock file, re-reads the file, replaces that one entry, and writes it
 /// atomically (a temp file in the same directory, then a rename), so a
 /// crash never leaves half a file. Blocks for up to about a second if
@@ -208,7 +250,7 @@ impl Lock {
                 continue;
             }
             if start.elapsed() >= wait {
-                return Err(format!("{} is locked by another k9s-rs; not saved this time", path.display()));
+                return Err(format!("{} is locked by another kpilot; not saved this time", path.display()));
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -226,7 +268,7 @@ mod tests {
     use super::*;
 
     fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("k9s-rs-state-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("kpilot-state-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -413,11 +455,83 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 
+    fn put(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn migrating_moves_an_old_only_file_once() {
+        let d = dir("migrate-old");
+        let (old, new) = (d.join("k9s-rs").join("state.toml"), d.join("kpilot").join("state.toml"));
+        put(&old, "x = 1\n");
+        assert_eq!(migrate_state_file(&old, &new).unwrap(), new);
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "x = 1\n");
+        assert!(!old.exists());
+        // A second call changes nothing.
+        assert_eq!(migrate_state_file(&old, &new).unwrap(), new);
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "x = 1\n");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn migrating_leaves_both_files_alone_when_the_new_one_exists() {
+        let d = dir("migrate-both");
+        let (old, new) = (d.join("k9s-rs").join("state.toml"), d.join("kpilot").join("state.toml"));
+        put(&old, "old\n");
+        put(&new, "new\n");
+        assert_eq!(migrate_state_file(&old, &new).unwrap(), new);
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "old\n");
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "new\n");
+        // Neither: the new path, nothing created.
+        let (o2, n2) = (d.join("a").join("s.toml"), d.join("b").join("s.toml"));
+        assert_eq!(migrate_state_file(&o2, &n2).unwrap(), n2);
+        assert!(!n2.exists());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn migrating_into_a_read_only_directory_keeps_using_the_old_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = dir("migrate-ro");
+        let (old, new) = (d.join("k9s-rs").join("state.toml"), d.join("kpilot").join("state.toml"));
+        put(&old, "old\n");
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::fs::set_permissions(new.parent().unwrap(), std::fs::Permissions::from_mode(0o500)).unwrap();
+        let got = migrate_state_file(&old, &new);
+        std::fs::set_permissions(new.parent().unwrap(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        if std::fs::write(d.join("kpilot").join("probe"), "").is_ok() && got.as_deref().ok() == Some(new.as_path()) {
+            // Running as a user for whom permissions don't bind (root).
+            let _ = std::fs::remove_dir_all(d);
+            return;
+        }
+        assert_eq!(got.unwrap(), old);
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "old\n");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_old_name_sits_beside_the_new_one() {
+        assert_eq!(legacy_path(Path::new("/s/kpilot/update.toml")), Some(PathBuf::from("/s/k9s-rs/update.toml")));
+    }
+
     #[test]
     fn state_lives_next_to_the_log() {
         // The test environment has HOME.
         let path = state_path().unwrap();
         assert_eq!(path.file_name().unwrap(), "state.toml");
         assert_eq!(path.parent(), crate::logging::default_log_path().parent());
+        assert!(path.ends_with("kpilot/state.toml"), "{}", path.display());
+    }
+
+    #[test]
+    fn a_state_file_already_moved_by_another_process_is_the_new_one() {
+        let dir = std::env::temp_dir().join(format!("kpilot-migrate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (old, new) = (dir.join("old.toml"), dir.join("new.toml"));
+        std::fs::write(&new, "").unwrap();
+        assert_eq!(migrate_state_file(&old, &new).unwrap(), new);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

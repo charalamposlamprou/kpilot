@@ -1,0 +1,15 @@
+---
+source: src/ui/tests.rs
+expression: out
+---
+" kpilot   dev  ns shop  dev · dev                                                             ● live"
+"╭ nodes[0] ────────────────────────────────────────────────────────────────────────────────────────╮"
+"│ NAME↑     STATUS    ROLES      PODS  VERSION    INTERNAL-IP    AGE                               │"
+"│──────────────────────────────────────────────────────────────────────────────────────────────────│"
+"│ no nodes                                                                                         │"
+"│                                                                                                  │"
+"│                                                                                                  │"
+"╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
+" nodes                                                                                              "
+"  enter  pods   /  filter  │  E  events    y  yaml │  r  drain  │  ?  all keys                      "
+"  :  command    ^z  faults │  X  explain   d  desc │  u  cordon │  q  quit          kpilot v10.10.10"

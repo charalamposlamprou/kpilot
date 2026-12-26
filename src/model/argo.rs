@@ -344,7 +344,7 @@ pub fn app_patch(action: AppAction, app: &DynamicObject) -> Value {
             } else if !revisions[0].is_empty() {
                 sync["revision"] = json!(revisions[0]);
             }
-            let mut operation = json!({"initiatedBy": {"username": "k9s-rs"}, "sync": sync});
+            let mut operation = json!({"initiatedBy": {"username": "kpilot"}, "sync": sync});
             if let Some(retry) = app.data.pointer("/spec/syncPolicy/retry").filter(|r| !r.is_null()) {
                 operation["retry"] = retry.clone();
             }

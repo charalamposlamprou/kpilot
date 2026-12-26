@@ -1,5 +1,0 @@
----
-source: src/ui/tests.rs
-expression: wide
----
-" payments-eu   payments                        ● live  READONLY  ⇄ 2  user ops-readonly  cluster payments-main  k8s 1.31"

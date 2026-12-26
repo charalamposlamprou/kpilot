@@ -1,5 +1,0 @@
----
-source: src/ui/tests.rs
-expression: "header_at(&mut app, 80)"
----
-" prod-payments-eu   payments            ● live  READONLY  ⇄ 2  user ops-readonly"

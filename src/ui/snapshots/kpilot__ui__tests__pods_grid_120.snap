@@ -1,0 +1,6 @@
+---
+source: src/ui/tests.rs
+expression: g
+---
+  enter  open   /  filter  │  E  events      y  yaml   l  logs  │  e  edit    │  ?  all keys                            
+  :  command    ^z  faults │  X  explain     d  desc   s  shell │  ^d  delete │  q  quit                kpilot v10.10.10
