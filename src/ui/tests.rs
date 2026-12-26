@@ -3541,7 +3541,7 @@ fn read_only_shows_a_dim_read_only_and_no_red_keys() {
     let (x, y) = find(&buf, "<^d> delete");
     assert_eq!((buf[(x, y)].fg, buf[(x + 6, y)].fg), (dark.error, dark.error));
     let bar = buf_line(&buf, 22).chars().position(|c| c == '│').expect("a separator") as u16;
-    assert_eq!(buf[(bar, 22)].fg, dark.dim, "the separators are dim");
+    assert_eq!(buf[(bar, 22)].fg, dark.border, "the separators are dim");
     let (x, y) = find(&buf, "v10.10.10");
     assert_eq!(buf[(x, y)].fg, dark.dim, "the version is dim");
 }
@@ -5556,7 +5556,7 @@ fn xray_colours_by_health_and_dims_the_kind_tag() {
     // A paused canary's state is a warning; its kind tag is dim.
     let y = row("Rollout web");
     assert_eq!(buf[(col(y, "Rollout"), y)].fg, theme::label().fg.unwrap_or(Color::Reset));
-    assert_eq!(buf[(col(y, "Paused"), y)].fg, theme::health(Health::Warn).fg.unwrap());
+    assert_eq!(buf[(col(y, "Paused"), y)].fg, theme::health_style(Health::Warn).fg.unwrap());
     assert!(screen_text(&buf).contains("├─ ReplicaSet web-aaa111 (stable)"));
 }
 
@@ -5829,19 +5829,23 @@ mod pulses {
         let mut app = mixed();
         let buf = buffer(&mut app, 120, 40);
         let (x, y) = find(&buf, "2 failing");
-        assert_eq!(buf[(x, y)].fg, theme::health(Health::Error).fg.unwrap());
+        assert_eq!(buf[(x, y)].fg, theme::health_style(Health::Error).fg.unwrap());
         let (x, y) = find(&buf, "3 progressing");
-        assert_eq!(buf[(x, y)].fg, theme::health(Health::Warn).fg.unwrap());
+        assert_eq!(buf[(x, y)].fg, theme::health_style(Health::Warn).fg.unwrap());
         let (x, y) = find(&buf, "no access");
         assert_eq!(buf[(x, y)].fg, theme::label().fg.unwrap());
         let (x, y) = find(&buf, "StatefulSets 0");
         assert_eq!(buf[(x + 13, y)].fg, theme::label().fg.unwrap(), "a 0 is dim");
         let (x, y) = find(&buf, "✗1");
-        assert_eq!(buf[(x, y)].fg, theme::health(Health::Error).fg.unwrap());
+        assert_eq!(buf[(x, y)].fg, theme::health_style(Health::Error).fg.unwrap());
         let (x, y) = find(&buf, "BackOff");
         assert_eq!(buf[(x, y)].fg, theme::warn_text().fg.unwrap());
         let (x, y) = find(&buf, "suspended 1");
-        assert_eq!(buf[(x + 10, y)].fg, theme::health(Health::Warn).fg.unwrap(), "a problem entry, as the others");
+        assert_eq!(
+            buf[(x + 10, y)].fg,
+            theme::health_style(Health::Warn).fg.unwrap(),
+            "a problem entry, as the others"
+        );
     }
 
     #[test]

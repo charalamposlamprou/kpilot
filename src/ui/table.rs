@@ -249,7 +249,7 @@ pub fn draw(
             Some(t) if row.health == Health::Ok && now - t < crate::model::pod_status::RECENT_RESTART => Health::Warn,
             _ => row.health,
         };
-        let mut style = if selected { theme::cursor(health) } else { theme::health(health) };
+        let mut style = if selected { theme::cursor(health) } else { theme::health_style(health) };
         if reconnecting {
             // Dimmed, but a selection keeps its colors.
             style =

@@ -704,14 +704,16 @@ mod tests {
         assert_eq!(fake.rounds(), 2);
         let second = fake.saw(2);
         assert!(
-            second.starts_with("# error: skin: unknown skin \"pink\" (expected auto, dark, light or high-contrast)\n"),
+            second.starts_with(
+                "# error: skin: unknown skin \"pink\" (expected auto, dark, light, high-contrast or classic)\n"
+            ),
             "{second}"
         );
         assert!(second.ends_with("\nskin = \"pink\"\n"), "{second}");
         assert_eq!(
             res,
             Ok(ConfigEdit::Discarded(
-                "skin: unknown skin \"pink\" (expected auto, dark, light or high-contrast)".into()
+                "skin: unknown skin \"pink\" (expected auto, dark, light, high-contrast or classic)".into()
             ))
         );
         assert_eq!(fs::read(&path).unwrap(), original.as_bytes(), "byte-identical");

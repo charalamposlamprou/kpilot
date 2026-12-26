@@ -46,11 +46,54 @@ pub struct Palette {
     /// view, by container index (round): distinct, and clear of the
     /// warn and error colours.
     pub containers: [Color; 6],
+    /// An inactive panel's border.
+    pub border: Color,
+    /// Secondary text: key-bar labels, the table header.
+    pub sub: Color,
+    /// The text of a key chip.
+    pub key_fg: Color,
+    /// A key chip's background; None: the chip is drawn without one.
+    pub chip_bg: Option<Color>,
+    /// The background of an error line in logs; None: no tint.
+    pub error_line_bg: Option<Color>,
 }
 
 impl Palette {
-    /// For a dark background.
+    /// For a dark background: the Modern Terminal look.
     pub const fn dark() -> Self {
+        Self {
+            accent: Color::Indexed(111),
+            warn: Color::Indexed(223),
+            error: Color::Indexed(211),
+            dim: Color::Indexed(243),
+            on_accent: Color::Black,
+            on_warn: Color::Black,
+            emphasis: Modifier::empty(),
+            ok: Color::Indexed(151),
+            cursor_bg: Some(Color::Indexed(236)),
+            cursor_fg: Color::Indexed(255),
+            cursor_modifier: Modifier::BOLD,
+            changed: Color::Indexed(177),
+            pill: Color::Indexed(240),
+            on_pill: Color::Indexed(255),
+            containers: [
+                Color::Indexed(75),
+                Color::Indexed(141),
+                Color::Indexed(114),
+                Color::Indexed(180),
+                Color::Indexed(205),
+                Color::Indexed(116),
+            ],
+            border: Color::Indexed(239),
+            sub: Color::Indexed(146),
+            key_fg: Color::Indexed(183),
+            chip_bg: Some(Color::Indexed(236)),
+            error_line_bg: Some(Color::Indexed(52)),
+        }
+    }
+
+    /// The look before Modern Terminal, for `skin = "classic"`.
+    pub const fn classic() -> Self {
         Self {
             accent: Color::Indexed(37), // teal
             warn: Color::Indexed(214),  // amber
@@ -75,13 +118,18 @@ impl Palette {
                 Color::Indexed(211),
                 Color::Indexed(116),
             ],
+            border: Color::Indexed(244),
+            sub: Color::Indexed(244),
+            key_fg: Color::Indexed(37),
+            chip_bg: None,
+            error_line_bg: None,
         }
     }
 
     /// For a light background: darker hues, white text on them.
     pub const fn light() -> Self {
         Self {
-            accent: Color::Indexed(24), // deep blue-teal
+            accent: Color::Indexed(25),
             warn: Color::Indexed(130),  // burnt orange
             error: Color::Indexed(124), // dark red
             dim: Color::Indexed(241),   // dark grey
@@ -104,6 +152,11 @@ impl Palette {
                 Color::Indexed(23),
                 Color::Indexed(61),
             ],
+            border: Color::Indexed(250),
+            sub: Color::Indexed(242),
+            key_fg: Color::Indexed(90),
+            chip_bg: Some(Color::Indexed(254)),
+            error_line_bg: Some(Color::Indexed(224)),
         }
     }
 
@@ -136,6 +189,11 @@ impl Palette {
                 Color::White,
                 Color::Magenta,
             ],
+            border: Color::DarkGray,
+            sub: Color::Gray,
+            key_fg: Color::LightMagenta,
+            chip_bg: None,
+            error_line_bg: None,
         }
     }
 
@@ -145,6 +203,7 @@ impl Palette {
             Skin::Auto if dark_background => Self::dark(),
             Skin::Auto | Skin::Light => Self::light(),
             Skin::Dark => Self::dark(),
+            Skin::Classic => Self::classic(),
             Skin::HighContrast => Self::high_contrast(),
         }
     }
@@ -191,7 +250,43 @@ pub fn key() -> Style {
 }
 
 pub fn border() -> Style {
-    Style::new().fg(current().dim)
+    Style::new().fg(current().border)
+}
+
+/// The focused panel's border.
+pub fn focus() -> Style {
+    Style::new().fg(current().accent)
+}
+
+/// Secondary text.
+pub fn sub() -> Style {
+    Style::new().fg(current().sub)
+}
+
+/// A key chip: the key text, on the chip background if there is one.
+pub fn chip() -> Style {
+    let p = current();
+    let style = Style::new().fg(p.key_fg).add_modifier(Modifier::BOLD);
+    match p.chip_bg {
+        Some(bg) => style.bg(bg),
+        None => style,
+    }
+}
+
+/// The brand chip in the top bar.
+pub fn brand() -> Style {
+    let p = current();
+    Style::new().fg(p.on_accent).bg(p.accent).add_modifier(Modifier::BOLD)
+}
+
+/// An error line in logs.
+pub fn error_line() -> Style {
+    let p = current();
+    let style = Style::new().fg(p.error);
+    match p.error_line_bg {
+        Some(bg) => style.bg(bg),
+        None => style,
+    }
 }
 
 pub fn title() -> Style {
@@ -264,7 +359,7 @@ pub fn cursor(h: Health) -> Style {
     let p = current();
     let style = match h {
         Health::Ok => Style::new().fg(p.cursor_fg),
-        _ => health(h),
+        _ => health_style(h),
     };
     cursor_tint(style.add_modifier(p.cursor_modifier))
 }
@@ -287,7 +382,19 @@ pub fn changed() -> Style {
     Style::new().fg(current().changed).add_modifier(Modifier::BOLD)
 }
 
-pub fn health(h: Health) -> Style {
+/// A health's table glyph and its style.
+pub fn health(h: Health) -> (char, Style) {
+    let p = current();
+    match h {
+        Health::Ok => ('●', Style::new().fg(p.ok)),
+        Health::Warn => ('◐', Style::new().fg(p.warn)),
+        Health::Error => ('✗', Style::new().fg(p.error).add_modifier(p.emphasis)),
+        Health::Done => ('✓', Style::new().fg(p.dim)),
+    }
+}
+
+/// A row's text style by health.
+pub fn health_style(h: Health) -> Style {
     let p = current();
     match h {
         Health::Ok => Style::new(),
@@ -334,6 +441,49 @@ pub fn match_current() -> Style {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn palettes_hold_the_spec_columns() {
+        let i = Color::Indexed;
+        let d = Palette::dark();
+        assert_eq!((d.accent, d.border, d.sub, d.key_fg), (i(111), i(239), i(146), i(183)));
+        assert_eq!((d.chip_bg, d.error_line_bg), (Some(i(236)), Some(i(52))));
+        assert_eq!((d.ok, d.warn, d.error, d.dim, d.cursor_bg), (i(151), i(223), i(211), i(243), Some(i(236))));
+        let l = Palette::light();
+        assert_eq!((l.accent, l.border, l.sub, l.key_fg), (i(25), i(250), i(242), i(90)));
+        assert_eq!((l.chip_bg, l.error_line_bg), (Some(i(254)), Some(i(224))));
+        assert_eq!((l.ok, l.warn, l.error, l.dim, l.cursor_bg), (i(28), i(130), i(124), i(241), Some(i(254))));
+        let h = Palette::high_contrast();
+        assert_eq!(
+            (h.accent, h.border, h.sub, h.key_fg),
+            (Color::LightCyan, Color::DarkGray, Color::Gray, Color::LightMagenta)
+        );
+        assert_eq!((h.chip_bg, h.error_line_bg, h.cursor_bg), (None, None, None));
+        assert_eq!(
+            (h.ok, h.warn, h.error, h.dim),
+            (Color::LightGreen, Color::LightYellow, Color::LightRed, Color::Gray)
+        );
+    }
+
+    #[test]
+    fn classic_is_the_old_dark() {
+        let c = Palette::classic();
+        assert_eq!(c.accent, Color::Indexed(37));
+        assert_eq!((c.border, c.sub, c.key_fg), (c.dim, c.dim, c.accent));
+        assert_eq!((c.chip_bg, c.error_line_bg), (None, None));
+        assert_eq!(Palette::for_skin(Skin::Classic, true), c);
+        assert_eq!(Palette::for_skin(Skin::Classic, false), c);
+    }
+
+    #[test]
+    fn health_glyphs_and_styles() {
+        with(Palette::dark(), || {
+            assert_eq!(health(Health::Error), ('✗', Style::new().fg(current().error)));
+            assert_eq!(health(Health::Ok).0, '●');
+            assert_eq!(health(Health::Warn).0, '◐');
+            assert_eq!(health(Health::Done), ('✓', Style::new().fg(current().dim)));
+        });
+    }
 
     /// The RGB of an xterm-256 colour.
     fn rgb(c: Color) -> (u8, u8, u8) {

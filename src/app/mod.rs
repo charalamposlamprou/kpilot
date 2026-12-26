@@ -4910,7 +4910,7 @@ impl App {
             return Vec::new();
         };
         let Some(skin) = Skin::parse(&name.to_lowercase()) else {
-            self.flash_error(format!("unknown skin {name:?} (expected auto, dark, light or high-contrast)"));
+            self.flash_error(format!("unknown skin {name:?} (expected auto, dark, light, high-contrast or classic)"));
             return Vec::new();
         };
         self.settings.skin = skin;

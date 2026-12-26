@@ -31,7 +31,7 @@ fn prefix(f: &Flat) -> String {
 /// its health colour, how it's used, `(+)` when folded. On the cursor, all
 /// in the cursor's colours.
 fn line(f: &Flat, n: &Node, selected: bool) -> Line<'static> {
-    let health = theme::health(n.health);
+    let health = theme::health_style(n.health);
     let pick = |s: Style| if selected { theme::cursor(n.health) } else { s };
     let mut spans = vec![Span::styled(prefix(f), pick(theme::border()))];
     match (&n.kind, n.label.split_once(' ')) {

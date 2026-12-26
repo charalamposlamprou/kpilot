@@ -49,6 +49,7 @@ pub enum Skin {
     Dark,
     Light,
     HighContrast,
+    Classic,
 }
 
 impl Skin {
@@ -58,6 +59,7 @@ impl Skin {
             "dark" => Skin::Dark,
             "light" => Skin::Light,
             "high-contrast" => Skin::HighContrast,
+            "classic" => Skin::Classic,
             _ => return None,
         })
     }
@@ -68,6 +70,7 @@ impl Skin {
             Skin::Dark => "dark",
             Skin::Light => "light",
             Skin::HighContrast => "high-contrast",
+            Skin::Classic => "classic",
         }
     }
 }
@@ -297,8 +300,9 @@ struct RawGuardrail {
 }
 
 fn parse_skin(name: &str, place: &str) -> Result<Skin, String> {
-    Skin::parse(name)
-        .ok_or_else(|| format!("{place}: unknown skin \"{name}\" (expected auto, dark, light or high-contrast)"))
+    Skin::parse(name).ok_or_else(|| {
+        format!("{place}: unknown skin \"{name}\" (expected auto, dark, light, high-contrast or classic)")
+    })
 }
 
 /// An alias, trimmed; `None` if that leaves nothing.
@@ -536,7 +540,7 @@ pub const TEMPLATE: &str = r##"# kpilot config. Every setting below is commented
 # front of one to turn it on. Saved from kpilot (e in :config), it applies at
 # once; a file that doesn't parse is never saved.
 
-# Colours: auto (ask the terminal), dark, light or high-contrast.
+# Colours: auto (ask the terminal), dark, light, high-contrast or classic.
 # skin = "auto"
 
 # Refuse every change to the cluster. --readonly always wins.
@@ -1504,7 +1508,7 @@ readonly = false
         (2590, 0x2219_355d_89d9_e50e),
     ];
     /// (length, FNV-1a) of [`TEMPLATE`].
-    const TEMPLATE_PIN: (usize, u64) = (2591, 0x7165_f200_6f2c_5bfb);
+    const TEMPLATE_PIN: (usize, u64) = (2600, 0x9b5c_edbe_2a0e_ad6f);
 
     #[test]
     fn the_template_and_every_past_help_block_are_pinned() {

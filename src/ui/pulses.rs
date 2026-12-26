@@ -93,7 +93,7 @@ fn headline_line(states: &[(TileKind, TileState)]) -> Line<'static> {
                 spans.push(Span::styled(" · ", theme::label()));
             }
             let h = if part.ends_with("progressing") { Health::Warn } else { Health::Error };
-            spans.push(Span::styled(part.to_owned(), bold(theme::health(h))));
+            spans.push(Span::styled(part.to_owned(), bold(theme::health_style(h))));
         }
     }
     if loading {
@@ -150,7 +150,11 @@ fn usage_line(usage: Option<&NodeUsage>, metrics: bool) -> Line<'static> {
 /// The shares of ok, progressing, failing and done, `w` cells wide, each
 /// share that has any at least one cell.
 fn bar(t: &Tally, w: usize) -> Vec<Span<'static>> {
-    let parts = [(t.ok, theme::ok()), (t.warn, theme::health(Health::Warn)), (t.error, theme::health(Health::Error))];
+    let parts = [
+        (t.ok, theme::ok()),
+        (t.warn, theme::health_style(Health::Warn)),
+        (t.error, theme::health_style(Health::Error)),
+    ];
     let parts: Vec<(usize, Style)> =
         parts.into_iter().chain([(t.done, theme::label())]).filter(|(n, _)| *n > 0).collect();
     if parts.is_empty() || w < parts.len() {
@@ -173,8 +177,8 @@ fn bar(t: &Tally, w: usize) -> Vec<Span<'static>> {
 fn counts(t: &Tally) -> Vec<Span<'static>> {
     let marks = [
         ("✓", t.ok, theme::ok()),
-        ("◐", t.warn, theme::health(Health::Warn)),
-        ("✗", t.error, theme::health(Health::Error)),
+        ("◐", t.warn, theme::health_style(Health::Warn)),
+        ("✗", t.error, theme::health_style(Health::Error)),
         ("●", t.done, theme::label()),
     ];
     let mut spans = Vec::new();
@@ -214,8 +218,8 @@ fn extras(kind: TileKind, t: &Tally, width: usize) -> Vec<Span<'static>> {
             continue;
         }
         let style = match label {
-            "not ready" | "lost" => theme::health(Health::Error),
-            "cordoned" | "pending" | "out of sync" | "suspended" | "restarted 1h" => theme::health(Health::Warn),
+            "not ready" | "lost" => theme::health_style(Health::Error),
+            "cordoned" | "pending" | "out of sync" | "suspended" | "restarted 1h" => theme::health_style(Health::Warn),
             _ => theme::value(),
         };
         let entry = if label == "restarted 1h" {
