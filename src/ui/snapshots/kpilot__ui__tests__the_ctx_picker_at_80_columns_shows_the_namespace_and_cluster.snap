@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" payments-prod-eu-central-001   shop                    ● live  user u  k8s 1.35"
+" payments-prod-eu-central-001  ns shop                          ● live  k8s 1.35"
 "╭ contexts[5] ─────────────────────────────────────────────────────────────────╮"
 "│   CONTEXT↑                      NAMESPACE  CLUSTER                           │"
 "│   local-k8s-cluster             default    local-k8s-cluster                 │"

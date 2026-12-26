@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   shop                                                                                                       ● live"
+" kpilot   dev  ns shop  dev · dev                                                                                 ● live"
 "╭ logs shop/web-1 (previous · exited 20 Error 07:18:23Z) timestamps wrap ──────────────────────────────────────────────╮"
 "│level=info msg=step16                                                                                                 │"
 "│level=info msg=step17                                                                                                 │"

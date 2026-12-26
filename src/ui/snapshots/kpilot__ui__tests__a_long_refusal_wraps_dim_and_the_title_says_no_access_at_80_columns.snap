@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   kube-system                                                  ○ connecting"
+" kpilot   dev  ns kube-system  dev · dev                            ○ connecting"
 "╭ pods(kube-system)[no access] ────────────────────────────────────────────────╮"
 "│NAME↑   READY    STATUS      RESTARTS  IP    NODE    AGE                      │"
 "│no access: list pods in kube-system                                           │"

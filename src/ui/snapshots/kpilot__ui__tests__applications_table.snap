@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 160, 20)"
 ---
-" dev   all                                                                                                                                                ● live"
+" kpilot   dev  ns all  dev · dev                                                                                                                          ● live"
 "╭ applications(all)[5] ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│NAME↑           SYNC         HEALTH      REVISION    AUTO-SYNC    LAST SYNC          MESSAGE                                                                  │"
 "▌degraded        Synced       Degraded    8088f4c     on+prune     Succeeded 2d1h                                                                              │"

@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: render(&mut app)
 ---
-" —   default                                                                            ○ no context"
+" kpilot   —  ns default                                                                 ○ no context"
 "╭ contexts[2] ─────────────────────────────────────────────────────────────────────────────────────╮"
 "│   CONTEXT↑   NAMESPACE  CLUSTER                                                                  │"
 "▌   dev        default    dev                                                                      │"

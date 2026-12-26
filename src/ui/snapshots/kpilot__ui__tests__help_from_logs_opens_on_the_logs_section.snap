@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   shop  ╭ keys · kpilot 10.10.10 (/ search, ] [ sections, j k scroll, esc to close) ─────────────────╮       ● live"
+" kpilot   dev╭ keys · kpilot 10.10.10 (/ search, ] [ sections, j k scroll, esc to close) ─────────────────╮       ● live"
 "╭ logs shop/w│ Logs                                                                                       │────────────╮"
 "│waiting for │                /  filter the lines                                                         │            │"
 "│            │                !  only warnings and errors (with / too)                                    │            │"

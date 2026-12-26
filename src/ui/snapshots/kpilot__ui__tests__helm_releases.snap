@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   all                                                                                                        ● live"
+" kpilot   dev  ns all  dev · dev                                                                                  ● live"
 "╭ helm(all)[2] ────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│NAMESPACE    NAME        REVISION  STATUS      CHART        APP VERSION    UPDATED                                    │"
 "▌shop         broken             1  deployed    -            -              -                                          │"

@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 120, 40)"
 ---
-" dev   shop                                                                                                 ○ connecting"
+" kpilot   dev  ns shop  dev · dev                                                                           ○ connecting"
 " :pods apps                                                                                                             "
 "┌──────────────────────────────────────────────────────────┐───────────────────────────────────────────────────────────╮"
 "│  apps                                                 ns │                                                           │"

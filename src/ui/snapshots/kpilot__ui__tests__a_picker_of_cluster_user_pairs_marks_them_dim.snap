@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 160, 12)"
 ---
-" —   default                                                                                                                                        ○ no context"
+" kpilot   —  ns default                                                                                                                             ○ no context"
 "╭ contexts[3] ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│   CONTEXT↑        NAMESPACE  CLUSTER         FROM            FULL NAME                                                                                       │"
 "▌   demo-eks        default    demo-eks        cluster + user  arn:aws:eks:eu-central-1:123456789012:cluster/demo-eks                                          │"

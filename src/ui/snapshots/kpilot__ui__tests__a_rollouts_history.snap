@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 120, 10)"
 ---
-" dev   all                                                                                                        ● live"
+" kpilot   dev  ns all  dev · dev                                                                                  ● live"
 "╭ history[3] microservice-a ───────────────────────────────────────────────────────────────────────────────────────────╮"
 "│     REVISION  CREATED       IMAGES                                  PODS    STATE                                    │"
 "▌            5  12m           ghcr.io/acme/microservice-a:1.4.0       1/1     canary                                   │"

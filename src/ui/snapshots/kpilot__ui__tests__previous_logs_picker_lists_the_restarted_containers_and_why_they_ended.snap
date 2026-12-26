@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   shop                                                                                   ● live"
+" kpilot   dev  ns shop  dev · dev                                                             ● live"
 "╭ pods(shop)[1] ───────────────────────────────────────────────────────────────────────────────────╮"
 "│NAME↑                READY    STATUS      RESTARTS  IP    NODE    AGE                             │"
 "▌argocd-dex-server                                                                                 │"

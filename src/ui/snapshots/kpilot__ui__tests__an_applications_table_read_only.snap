@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut ro, 160, 8)"
 ---
-" dev   all                                                                                                                                      ● live  READONLY"
+" kpilot   dev  ns all  dev · dev                                                                                                                ● live  READONLY"
 "╭ applications(all)[1] ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│NAME↑          SYNC         HEALTH     REVISION    AUTO-SYNC    LAST SYNC    MESSAGE                                                                          │"
 "▌out-of-sync    OutOfSync    Healthy    8088f4c     on+prune     -                                                                                             │"

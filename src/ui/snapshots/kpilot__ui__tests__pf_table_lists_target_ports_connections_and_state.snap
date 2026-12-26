@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   shop                                                              ○ connecting  ⇄ 2 · 1 error"
+" kpilot   dev  ns shop  dev · dev                                        ○ connecting  ⇄ 2 · 1 error"
 "╭ portforwards[2] ─────────────────────────────────────────────────────────────────────────────────╮"
 "│TARGET↑           LOCAL             REMOTE    CONNECTIONS    STATE                                │"
 "▌pod shop/web-1    127.0.0.1:8080    80        2              listening                            │"

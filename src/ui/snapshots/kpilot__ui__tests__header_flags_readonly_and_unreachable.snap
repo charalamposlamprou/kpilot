@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: render(&mut app)
 ---
-" dev   default                                                               ✗ unreachable  READONLY"
+" kpilot   dev  ns default  dev · dev                                         ✗ unreachable  READONLY"
 "╭ pods(default)[…] ────────────────────────────────────────────────────────────────────────────────╮"
 "│NAME↑   READY    STATUS      RESTARTS  IP    NODE    AGE                                          │"
 "│                                                                                                  │"

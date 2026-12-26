@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 100, 14)"
 ---
-" dev   all                                                                          ● live  READONLY"
+" kpilot   dev  ns all  dev · dev                                                    ● live  READONLY"
 "╭ drift: Rollout shop/canary-demo ─────────────────────────────────────────────────────────────────╮"
 "│Last applied by Argo CD at 2026-12-11 09:00 UTC (3h ago).                                         │"
 "│                                                                                                  │"

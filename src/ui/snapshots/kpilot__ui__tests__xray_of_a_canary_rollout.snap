@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 90, 30)"
 ---
-" dev   all                                                                          ● live"
+" kpilot   dev  ns all  dev · dev                                                    ● live"
 "╭ web › xray ────────────────────────────────────────────────────────────────────────────╮"
 "│can't list persistentvolumeclaims: forbidden                                            │"
 "│Rollout web  4/4 Paused, step 1/4, 20%                                                  │"

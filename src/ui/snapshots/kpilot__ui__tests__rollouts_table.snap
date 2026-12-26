@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 160, 20)"
 ---
-" dev   all                                                                                                                                                ● live"
+" kpilot   dev  ns all  dev · dev                                                                                                                          ● live"
 "╭ rollouts(all)[3] ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│NAME↑               DESIRED    CURRENT    UP-TO-DATE    AVAILABLE  STRATEGY     STEP    WEIGHT    PHASE       MESSAGE                                         │"
 "▌blue-green                3          3             3            3  BlueGreen    -       -         Healthy                                                     │"

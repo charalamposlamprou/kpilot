@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   shop                                                                                                       ● live"
+" kpilot   dev  ns shop  dev · dev                                                                                 ● live"
 "╭ logs shop/web-1 · all containers follow timestamps wrap ─────────────────────────────────────────────────────────────╮"
 "│install-otel  npm install @opentelemetry/auto                                                                         │"
 "│install-otel  added 212 packages in 9s                                                                                │"

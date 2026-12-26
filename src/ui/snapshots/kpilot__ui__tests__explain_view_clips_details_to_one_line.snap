@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 70, 12)"
 ---
-" dev   shop                                                     ● live"
+" kpilot   dev  ns shop  dev · dev                               ● live"
 "╭ explain pod/web-crash · 3 findings ────────────────────────────────╮"
 "│Pod/web-crash is CrashLoopBackOff (0/1 ready)                       │"
 "│                                                                    │"

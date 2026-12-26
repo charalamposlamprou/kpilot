@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 120, 24)"
 ---
-" dev   shop                                                                                                       ● live"
+" kpilot   dev  ns shop  dev · dev                                                                                 ● live"
 "╭ pods(shop)[2] ───────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│NAME↑       READY    STATUS                RESTARTS  IP          NODE      AGE                                        │"
 "▌db-crash    1/1      CrashLoopBackOff             1  10.0.0.1    node-a    10m                                        │"

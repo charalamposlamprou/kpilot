@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 160, 10)"
 ---
-" dev   all                                                                                                                                                ● live"
+" kpilot   dev  ns all  dev · dev                                                                                                                          ● live"
 "╭ history[3] microservice-a ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│   DEPLOYED      REVISION    BY           TOOK    SOURCE                                                                                                      │"
 "▌   107s          75e500a     automated    13s     applications/microservices/microservice-a @ HEAD                                                            │"

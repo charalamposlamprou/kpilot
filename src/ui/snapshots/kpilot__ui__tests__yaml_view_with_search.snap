@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: render(&mut app)
 ---
-" dev   shop                                                                                   ● live"
+" kpilot   dev  ns shop  dev · dev                                                             ● live"
 "╭ yaml shop/web-1 </node> 1/1 ─────────────────────────────────────────────────────────────────────╮"
 "│  name: web-1                                                                                     │"
 "│  namespace: shop                                                                                 │"

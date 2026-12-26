@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 160, 20)"
 ---
-" dev   all                                                                                                                                                ● live"
+" kpilot   dev  ns all  dev · dev                                                                                                                          ● live"
 "╭ broken[7] ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│KIND           NAMESPACE      NAME                          SYNC         HEALTH      MESSAGE                                                                  │"
 "▌Deployment     out-of-sync    guestbook-ui                  OutOfSync    Healthy                                                                              │"

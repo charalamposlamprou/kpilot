@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 80, 24)"
 ---
-" dev   shop                                                               ● live"
+" kpilot   dev  ns shop  dev · dev                                         ● live"
 " :skin                                                                          "
 "┌──────────────────────────────────────────────────────────┐───────────────────╮"
 "│  skin                                                cmd │E      AGE         │"

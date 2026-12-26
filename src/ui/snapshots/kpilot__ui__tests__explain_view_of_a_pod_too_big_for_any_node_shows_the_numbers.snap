@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   shop                                                               ● live"
+" kpilot   dev  ns shop  dev · dev                                         ● live"
 "╭ explain pod/too-big · 1 finding ─────────────────────────────────────────────╮"
 "│Pod/too-big is Pending (0/1 ready)                                            │"
 "│                                                                              │"

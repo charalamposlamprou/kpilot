@@ -2,4 +2,4 @@
 source: src/ui/tests.rs
 expression: first
 ---
-" dev   shop                                         ⟳ reconnecting 12s  k8s 1.35"
+" kpilot   dev  ns shop  dev · dev                   ⟳ reconnecting 12s  k8s 1.35"

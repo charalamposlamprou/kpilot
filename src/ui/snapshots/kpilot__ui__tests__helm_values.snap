@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   all                                                                                    ● live"
+" kpilot   dev  ns all  dev · dev                                                              ● live"
 "╭ values: web rev 3 (user) ────────────────────────────────────────────────────────────────────────╮"
 "│db:                                                                                               │"
 "│  password: ••••                                                                                  │"

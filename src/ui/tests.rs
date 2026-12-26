@@ -100,11 +100,16 @@ fn picker_shows_contexts_without_claiming_unreachable() {
 fn narrow_header_drops_the_version_then_cluster_then_user() {
     let mut app = eks_prod();
     let full = header_at(&mut app, 120);
-    assert!(full.contains("user ops-readonly  cluster payments-main  k8s 1.31\""), "{full}");
-    let mid = header_at(&mut app, 96);
-    assert!(!mid.contains("k8s") && mid.contains("cluster payments-main"), "{mid}");
+    assert!(full.contains("kpilot") && full.contains("payments-main · ops-readonly"), "{full}");
+    assert!(full.ends_with("k8s 1.31\""), "{full}");
+    // The brand chip goes first, then `cluster · user`; the version outlasts both.
+    let mid = header_at(&mut app, 90);
+    assert!(
+        !mid.contains("kpilot") && mid.contains("payments-main · ops-readonly") && mid.contains("k8s 1.31"),
+        "{mid}"
+    );
     let narrow = header_at(&mut app, 76);
-    assert!(!narrow.contains("cluster") && narrow.contains("user ops-readonly"), "{narrow}");
+    assert!(!narrow.contains('·') && narrow.contains("k8s 1.31"), "{narrow}");
 }
 
 #[test]
@@ -1703,7 +1708,7 @@ fn an_alias_readonly_and_a_flash_fit_80_columns() {
     app.flash_warn("blocked by guardrail: never delete in prod, use the change process instead");
     let screen = render_at(&mut app, 80, 24);
     let lines: Vec<&str> = screen.lines().collect();
-    assert!(lines[0].starts_with("\" production-eu   shop ") && lines[0].contains("READONLY"), "{}", lines[0]);
+    assert!(lines[0].contains(" production-eu  ns shop") && lines[0].contains("READONLY"), "{}", lines[0]);
     // The breadcrumb keeps its line; the namespace keys give way if need be.
     assert!(lines[20].contains("pods(shop)"), "{}", lines[20]);
     assert!(lines[21].contains("! blocked by guardrail"), "{}", lines[21]);
@@ -1711,7 +1716,7 @@ fn an_alias_readonly_and_a_flash_fit_80_columns() {
     for (w, h) in [(120, 36), (200, 50)] {
         let screen = render_at(&mut app, w, h);
         let lines: Vec<&str> = screen.lines().map(|l| l.trim_matches('"')).collect();
-        assert!(lines[0].starts_with(" production-eu   shop ") && lines[0].contains("READONLY"), "{w}: {}", lines[0]);
+        assert!(lines[0].contains(" production-eu  ns shop") && lines[0].contains("READONLY"), "{w}: {}", lines[0]);
         assert!(lines[h as usize - 4].contains("pods(shop)"), "{w}");
     }
 }
@@ -1727,7 +1732,7 @@ fn a_long_eks_context_shows_its_alias_and_never_the_arn() {
     app.settings.alias = None;
     for w in [80, 120] {
         let first = header_at(&mut app, w);
-        assert!(first.starts_with("\" prod-payments-eu   payments "), "{w}: {first}");
+        assert!(first.contains(" prod-payments-eu  ns payments"), "{w}: {first}");
         assert!(first.contains("READONLY") && !first.contains("arn:aws"), "{w}: {first}");
     }
     insta::assert_snapshot!(header_at(&mut app, 80));
@@ -2564,15 +2569,45 @@ fn cells(line: &str) -> usize {
 }
 
 #[test]
+fn top_bar_at_180_has_brand_context_ns_and_who() {
+    let mut app = eks_prod();
+    let out = render_at(&mut app, 180, 24);
+    let first = out.lines().next().unwrap().to_owned();
+    assert!(first.trim_start_matches('"').starts_with(" kpilot "), "{first}");
+    let ctx = first.find("payments-eu").expect(&first);
+    let ns = first.find("ns payments").expect(&first);
+    let who = first.find("payments-main · ops-readonly").expect(&first);
+    assert!(first.find(" kpilot ").unwrap() < ctx && ctx < ns && ns < who, "{first}");
+    assert!(first.contains("● live") && first.contains("⇄ 2") && first.contains("k8s 1.31"), "{first}");
+    let mut term = Terminal::new(TestBackend::new(180, 24)).unwrap();
+    term.draw(|f| draw(f, &mut app)).unwrap();
+    let brand = term.backend().buffer().cell((1, 0)).unwrap();
+    assert_eq!(brand.symbol(), "k");
+    assert_eq!(brand.bg, theme::current().accent, "the brand chip sits on the accent");
+}
+
+#[test]
+fn top_bar_at_80_drops_brand_then_who_and_keeps_live() {
+    let mut app = eks_prod();
+    let first = header_at(&mut app, 80);
+    assert!(!first.contains(" kpilot ") && !first.contains('·'), "{first}");
+    assert!(first.contains("ns payments"), "{first}");
+    assert!(first.contains("● live"), "{first}");
+    // The brand gives way before who: never the brand without who.
+    for w in 60..200 {
+        let h = header_at(&mut app, w);
+        assert!(!h.contains(" kpilot ") || h.contains('·'), "{w}: {h}");
+    }
+}
+
+#[test]
 fn header_for_kind_at_120_columns() {
     let mut app = app("shop", false);
     app.server_version = ServerVersion::Known("v1.35.0".into());
     let first = header_at(&mut app, 120);
-    // The context pill, one cell, the namespace pill; the state on the right.
-    assert!(first.starts_with("\" dev   shop "), "{first}");
+    // The brand chip, the context pill, the namespace, `cluster · user`; the state on the right.
+    assert!(first.starts_with("\" kpilot   dev  ns shop  dev · dev "), "{first}");
     assert!(first.ends_with(" ● live  k8s 1.35\""), "{first}");
-    // kind-dev's user and cluster are the context: nothing repeats.
-    assert!(!first.contains("user") && !first.contains("cluster") && !first.contains("kpilot"), "{first}");
     insta::assert_snapshot!(first);
 }
 
@@ -2580,12 +2615,12 @@ fn header_for_kind_at_120_columns() {
 fn header_for_an_eks_prod_context_at_120_and_80_columns() {
     let mut app = eks_prod();
     let wide = header_at(&mut app, 120);
-    assert!(wide.starts_with("\" payments-eu   payments "), "{wide}");
-    assert!(wide.ends_with(" ● live  READONLY  ⇄ 2  user ops-readonly  cluster payments-main  k8s 1.31\""), "{wide}");
+    assert!(wide.starts_with("\" kpilot   payments-eu  ns payments  payments-main · ops-readonly "), "{wide}");
+    assert!(wide.ends_with(" ● live  READONLY  ⇄ 2  k8s 1.31\""), "{wide}");
     insta::assert_snapshot!("eks_prod_120", wide);
     let narrow = header_at(&mut app, 80);
-    assert!(narrow.starts_with("\" payments-eu   payments "), "{narrow}");
-    assert!(narrow.ends_with(" ● live  READONLY  ⇄ 2  user ops-readonly\""), "{narrow}");
+    assert!(narrow.starts_with("\" payments-eu  ns payments "), "{narrow}");
+    assert!(narrow.ends_with(" ● live  READONLY  ⇄ 2  k8s 1.31\""), "{narrow}");
     insta::assert_snapshot!("eks_prod_80", narrow);
 }
 
@@ -2626,7 +2661,7 @@ fn header_says_unreachable_in_the_error_colour() {
 #[test]
 fn at_40_columns_the_pills_readonly_and_the_connection_symbol_stay() {
     for (name, mut app, ns) in
-        [("kind", aliased(true), " shop "), ("eks", eks_prod(), " payments "), ("gke", gke_staging(), " shop ")]
+        [("kind", aliased(true), "ns shop"), ("eks", eks_prod(), "ns payments"), ("gke", gke_staging(), "ns shop")]
     {
         let first = header_at(&mut app, 40);
         assert!(cells(&first) <= 40, "{name}: {first}");
@@ -2643,17 +2678,17 @@ fn the_header_gives_way_in_order_and_never_overlaps() {
     };
     let mut app = eks_prod();
     let k8s = last_whole(&mut app, &|l| l.contains("k8s 1.31"));
-    let cluster = last_whole(&mut app, &|l| l.contains("cluster payments-main"));
-    let user = last_whole(&mut app, &|l| l.contains("user ops-readonly"));
+    let brand = last_whole(&mut app, &|l| l.contains(" kpilot "));
+    let who = last_whole(&mut app, &|l| l.contains("payments-main · ops-readonly"));
     let pf = last_whole(&mut app, &|l| l.contains("⇄ 2"));
     let live = last_whole(&mut app, &|l| l.contains("● live"));
-    assert!(k8s > cluster && cluster > user && user > live && live > pf, "{k8s} {cluster} {user} {live} {pf}");
-    // A failing forward loses its words after the user, then `⇄ 2` stays
+    assert!(brand > who && who > k8s && k8s > live && live > pf, "{brand} {who} {k8s} {live} {pf}");
+    // A failing forward loses its words after the version, then `⇄ 2` stays
     // longer than the whole alias.
     let mut app = eks_prod();
     let forwards = app.forwards.clone();
     app.update(AppEvent::Forwards(vec![forwards[0].clone(), failing(forwards[1].clone())]));
-    let user = last_whole(&mut app, &|l| l.contains("user ops-readonly"));
+    let user = last_whole(&mut app, &|l| l.contains("k8s 1.31"));
     let words = last_whole(&mut app, &|l| l.contains("⇄ 2 · 1 error"));
     let count = last_whole(&mut app, &|l| l.contains("⇄ 2"));
     let alias = last_whole(&mut app, &|l| l.contains("payments-eu "));
@@ -2728,7 +2763,7 @@ fn at_40_columns_pf_then_the_age_go_before_the_namespace_then_the_alias_is_cut()
     // cut (to no less than 8 cells) before the alias is cut any further.
     let narrow = header_at(&mut app, 40);
     assert!(narrow.starts_with("\" …"), "{narrow}");
-    assert!(narrow.ends_with("  ⟳  READONLY\""), "{narrow}");
+    assert!(narrow.ends_with(" ⟳  READONLY\""), "{narrow}");
     insta::assert_snapshot!(narrow);
 }
 
@@ -2809,11 +2844,13 @@ fn every_context_gets_the_same_pill_and_no_tag() {
             (kind, "product-catalog-dev"),
         ] {
             let first = header_at(&mut app, 160);
-            assert!(first.starts_with(&format!("\" {alias} ")), "{palette:?}: {first}");
+            assert!(first.contains(&format!(" {alias}  ns ")), "{palette:?}: {first}");
             assert!(!first.contains("PROD") && !first.contains("STAGING") && !first.contains("STG"), "{first}");
-            let buf = buffer_with(palette, &mut app);
-            assert_eq!(find(&buf, alias), (1, 0), "{palette:?}");
-            for cx in 0..=alias.len() as u16 + 1 {
+            let buf = buffer_at(&mut app, palette, 160, 10);
+            // After the brand chip and the cell beside it.
+            let at = " kpilot ".len() as u16 + 1;
+            assert_eq!(find(&buf, alias), (at + 1, 0), "{palette:?}");
+            for cx in at..=at + alias.len() as u16 + 1 {
                 let c = &buf[(cx, 0)];
                 assert_eq!((c.bg, c.fg), (palette.pill, palette.on_pill), "{palette:?} {alias} at {cx}");
                 assert!(c.modifier.contains(Modifier::BOLD));

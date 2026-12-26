@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 120, 10)"
 ---
-" dev   shop                                                                                                       ● live"
+" kpilot   dev  ns shop  dev · dev                                                                                 ● live"
 "╭ nodes[2] ────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│NAME↑           STATUS    ROLES       PODS  VERSION    INTERNAL-IP         CPU       MEM      %CPU      %MEM  AGE     │"
 "▌kind-worker     Ready     worker         …  v1.35.0    172.18.0.2          1.0     3.0Gi       25%       38%  25h     │"

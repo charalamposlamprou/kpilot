@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   shop                                                                                   ● live"
+" kpilot   dev  ns shop  dev · dev                                                             ● live"
 "╭ logs shop/web-1 paused · G to follow +3 new follow timestamps wrap ──────────────────────────────╮"
 "│line 22                                                                                           │"
 "│line 23                                                                                           │"

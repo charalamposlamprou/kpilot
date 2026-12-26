@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   shop                                                     ● live"
+" kpilot   dev  ns shop  dev · dev                               ● live"
 "╭ explain pod/web-ok · no findings ──────────────────────────────────╮"
 "│Deployment/web is Ready (3/3)                                       │"
 "│                                                                    │"

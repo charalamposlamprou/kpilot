@@ -178,9 +178,11 @@ fn major_minor(version: &str) -> String {
 /// thing off or shorter.
 #[derive(Clone, Copy)]
 struct Shape {
+    /// The ` kpilot ` chip: the first to give way.
+    brand: bool,
+    /// `cluster · user` after the namespace: the second.
+    who: bool,
     k8s: bool,
-    cluster: bool,
-    user: bool,
     /// `· E error` after the forwards' `⇄ N`.
     pf_errors: bool,
     pf: bool,
@@ -190,6 +192,9 @@ struct Shape {
     /// How far the alias and the namespace may be cut, see [`share`].
     cut: u8,
 }
+
+/// The brand chip in the top bar.
+const BRAND: &str = " kpilot ";
 
 /// How far the alias is cut first…
 const ALIAS_MIN: usize = 12;
@@ -277,15 +282,12 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
         ServerVersion::Known(v) => Some(major_minor(v)),
         _ => None,
     };
-    // The user and the cluster, only where they say something new.
-    let ctx_short = short_name(&app.info.context);
-    let user_short = short_name(&app.info.user);
-    let cluster_short = short_name(&app.info.cluster);
-    let new =
-        |name: &str| !name.is_empty() && !name.eq_ignore_ascii_case(&alias) && !name.eq_ignore_ascii_case(&ctx_short);
-    let user = new(&user_short).then_some(user_short.as_str());
-    let cluster =
-        (new(&cluster_short) && !cluster_short.eq_ignore_ascii_case(&user_short)).then_some(cluster_short.as_str());
+    // The cluster and the user, `cluster · user`; whichever is empty is left out.
+    let who_text = [short_name(&app.info.cluster), short_name(&app.info.user)]
+        .into_iter()
+        .filter(|n| !n.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
     let forwards = app.forwards.len();
     let failing =
         app.forwards.iter().filter(|f| matches!(f.state, crate::model::ports::ForwardState::Error(_))).count();
@@ -322,14 +324,6 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
             let style = if failing > 0 { theme::warn() } else { theme::live() };
             items.push(vec![Span::styled(text, style)]);
         }
-        for (shown, label, value) in [(s.user, "user", user), (s.cluster, "cluster", cluster)] {
-            if let (true, Some(v)) = (shown, value) {
-                items.push(vec![
-                    Span::styled(format!("{label} "), theme::label()),
-                    Span::styled(v.to_owned(), theme::value()),
-                ]);
-            }
-        }
         if let (true, Some(v)) = (s.k8s, &k8s) {
             items.push(vec![Span::styled(format!("k8s {v}"), theme::label())]);
         }
@@ -342,16 +336,20 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
         }
         spans
     };
-    // The left zone's cells besides the alias and the namespace: the
-    // pills' padding and the cell between them.
-    let left_rest = 2 + 1 + 2;
     let (alias_w, ns_w) = (alias.width(), ns.width());
+    let who_w = who_text.width();
+    // The left zone's cells besides the alias and the namespace: the
+    // context pill's padding, the `ns ` label, the cells between the
+    // items, and the brand chip and `cluster · user` while they show.
+    let left_rest = |s: &Shape| {
+        2 + 1 + 3 + if s.brand { BRAND.width() + 1 } else { 0 } + if s.who && who_w > 0 { 2 + who_w } else { 0 }
+    };
 
     let steps: [fn(&mut Shape); 12] = [
         |_| {},
+        |s| s.brand = false,
+        |s| s.who = false,
         |s| s.k8s = false,
-        |s| s.cluster = false,
-        |s| s.user = false,
         |s| s.pf_errors = false,
         |s| s.words = false,
         |s| s.cut = 1,
@@ -362,13 +360,13 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
         |s| s.cut = 4,
     ];
     let mut shape =
-        Shape { k8s: true, cluster: true, user: true, pf_errors: true, pf: true, words: true, age: true, cut: 0 };
+        Shape { brand: true, who: true, k8s: true, pf_errors: true, pf: true, words: true, age: true, cut: 0 };
     let mut fit = None;
     for step in steps {
         step(&mut shape);
         let right_w: usize = right(&shape).iter().map(Span::width).sum();
         // At least one cell between the zones.
-        let budget = width.saturating_sub(left_rest + 1 + right_w);
+        let budget = width.saturating_sub(left_rest(&shape) + 1 + right_w);
         if let Some(cells) = share(budget, alias_w, ns_w, shape.cut) {
             fit = Some(cells);
             break;
@@ -377,11 +375,19 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
     // Still too wide: everything at its last cut, and the left zone's
     // end clipped so the right zone stays whole.
     let (alias_cells, ns_cells) = fit.unwrap_or((alias_w.min(CUT_LAST), ns_w.min(CUT_LAST)));
-    let left = vec![
-        Span::styled(format!(" {} ", cut_start(&alias, alias_cells)), theme::context_pill()),
-        Span::raw(" "),
-        Span::styled(format!(" {} ", cut_start(ns, ns_cells)), theme::ns_pill()),
-    ];
+    let mut left = Vec::new();
+    if shape.brand {
+        left.push(Span::styled(BRAND, theme::brand()));
+        left.push(Span::raw(" "));
+    }
+    left.push(Span::styled(format!(" {} ", cut_start(&alias, alias_cells)), theme::context_pill()));
+    left.push(Span::raw(" "));
+    left.push(Span::styled("ns ", theme::label()));
+    left.push(Span::styled(cut_start(ns, ns_cells), theme::ns_pill()));
+    if shape.who && who_w > 0 {
+        left.push(Span::raw("  "));
+        left.push(Span::styled(who_text, theme::sub()));
+    }
     let right = right(&shape);
     let right_w: usize = right.iter().map(Span::width).sum();
     let mut spans = clip(left, width.saturating_sub(right_w + 1));

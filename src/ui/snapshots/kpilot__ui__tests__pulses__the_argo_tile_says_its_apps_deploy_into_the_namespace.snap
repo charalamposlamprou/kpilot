@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   apps                                                                                                 ○ connecting"
+" kpilot   dev  ns apps  dev · dev                                                                           ○ connecting"
 "╭ pulses(apps) ────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│1 progressing                                                                                                         │"
 "│no metrics-server                                                                                                     │"

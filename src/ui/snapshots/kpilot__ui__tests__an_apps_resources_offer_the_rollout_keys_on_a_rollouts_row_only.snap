@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: "render_at(&mut app, 160, 8)"
 ---
-" dev   all                                                                                                                                                ● live"
+" kpilot   dev  ns all  dev · dev                                                                                                                          ● live"
 "╭ shop[2] ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│KIND       NAMESPACE    NAME           SYNC      HEALTH       MESSAGE                                                                                         │"
 "▌Rollout    shop         canary-demo    Synced    Suspended    CanaryPauseStep                                                                                 │"

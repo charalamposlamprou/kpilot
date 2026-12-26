@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: out
 ---
-" dev   shop                                                         ○ connecting"
+" kpilot   dev  ns shop  dev · dev                                   ○ connecting"
 "╭ pods(shop)[…] ───────────────────────────────────────────────────────────────╮"
 "│NAME↑   READY    STATUS      RESTARTS  IP    NODE    AGE                      │"
 "│                                                                              │"

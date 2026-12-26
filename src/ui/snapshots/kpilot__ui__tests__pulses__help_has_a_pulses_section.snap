@@ -1,9 +1,8 @@
 ---
 source: src/ui/tests.rs
-assertion_line: 6038
 expression: screen
 ---
-" dev  ╭ keys · kpilot 10.10.10 (/ search, ] [ sections, j k scroll, esc to close) ────────────────────────────────╮cting"
+" kpilo╭ keys · kpilot 10.10.10 (/ search, ] [ sections, j k scroll, esc to close) ────────────────────────────────╮cting"
 "╭ puls│ Pulses                                                                                                    │────╮"
 "│2 fai│  ← → ↑ ↓ h j k l  move between the tiles, and from the last row down into the warnings                    │    │"
 "│CPU 4│              g G  the first tile, the last warning                                                        │    │"

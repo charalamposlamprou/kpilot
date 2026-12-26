@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   shop                                                     ● live"
+" kpilot   dev  ns shop  dev · dev                               ● live"
 "╭ explain pod/dex-0 · no findings ───────────────────────────────────╮"
 "│Pod/dex-0 is Running (1/1 ready)                                    │"
 "│                                                                    │"

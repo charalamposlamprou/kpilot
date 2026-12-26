@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" —   default                                                                                                ○ no context"
+" kpilot   —  ns default                                                                                     ○ no context"
 "╭ contexts[0] ─────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│   CONTEXT↑                                                                                                           │"
 "│   the kubeconfig has no contexts, and no cluster has a user of the same name                                         │"

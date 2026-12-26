@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" dev   shop                                                                         ● live"
+" kpilot   dev  ns shop  dev · dev                                                   ● live"
 "╭ explain pod/argocd-application-controller-0 · no findings ─────────────────────────────╮"
 "│Pod/argocd-application-controller-0 is Running (1/1 ready) on local-k8s-cluster-worker2 │"
 "│                                                                                        │"

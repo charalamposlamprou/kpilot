@@ -2,7 +2,7 @@
 source: src/ui/tests.rs
 expression: screen
 ---
-" local-k8s-cluster   shop                                                                       ● live  user u  k8s 1.35"
+" kpilot   local-k8s-cluster  ns shop  local-k8s-cluster · u                                             ● live  k8s 1.35"
 "╭ contexts[5] ─────────────────────────────────────────────────────────────────────────────────────────────────────────╮"
 "│   CONTEXT↑                      NAMESPACE  CLUSTER                       FULL NAME                                   │"
 "▌ ● local-k8s-cluster             default    local-k8s-cluster                                                         │"
