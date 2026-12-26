@@ -4715,12 +4715,16 @@ fn on_a_narrow_terminal_ip_and_node_give_way_before_cpu_and_mem() {
 /// A pods table with `web-1` (init `install-otel`, regular `node-app`),
 /// `l` on it, and each container's lines.
 fn all_container_logs(otel: &[&str], node: &[&str]) -> App {
+    all_container_logs_named(("install-otel", "node-app"), otel, node)
+}
+
+fn all_container_logs_named(names: (&str, &str), otel: &[&str], node: &[&str]) -> App {
     use crate::app::LogEvent;
     use crate::model::container_choice::{ContainerInfo, ContainerKind};
     let mut app = app("shop", false);
     pods(&mut app, &[("shop", "web-1", 45)]);
     let info = |name: &str, kind| ContainerInfo { name: name.into(), kind, restarts: 0, last: None };
-    let infos = vec![info("install-otel", ContainerKind::Init), info("node-app", ContainerKind::Regular)];
+    let infos = vec![info(names.0, ContainerKind::Init), info(names.1, ContainerKind::Regular)];
     if let Some(View::Table(t)) = app.views.last_mut() {
         let mut row = Row::clone(&t.model.rows()[0]);
         row.containers = infos.iter().map(|c| c.name.clone()).collect();
@@ -6572,4 +6576,81 @@ fn sidebar_counts_only_unfiltered_tables_of_the_current_namespace() {
         t.namespace = Some("other".into());
     }
     assert!(!count_shown(&mut app), "another namespace");
+}
+
+fn log_rows(screen: &str) -> Vec<String> {
+    screen.lines().map(|l| l.trim_matches(|c| c == '│' || c == ' ' || c == '"').to_owned()).collect()
+}
+
+#[test]
+fn logs_show_container_tabs_for_two_containers() {
+    theme::with(theme::Palette::dark(), || {
+        let mut app = all_container_logs_named(("checkout", "envoy"), &[], &["a line"]);
+        let mut term = Terminal::new(TestBackend::new(120, 20)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        let row = row_text(buf, 2);
+        let words: Vec<&str> = row.trim_matches(|c| c == '│' || c == ' ').split_whitespace().collect();
+        assert_eq!(words.join(" "), "checkout envoy all containers c next", "{row}");
+        assert!(row.contains("envoy   all containers   c next"), "{row}");
+        // None picked: `all containers` is the chip.
+        let x = row.chars().position(|c| c == 'a').unwrap() as u16;
+        assert_eq!(buf[(x, 2)].bg, Color::Indexed(236), "{row}");
+        // `c` picks the first container: the chip moves to it.
+        keys(&mut app, "c");
+        let mut term = Terminal::new(TestBackend::new(120, 20)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        let row = row_text(buf, 2);
+        let x = row.chars().position(|c| c == 'c').unwrap() as u16;
+        assert_eq!(buf[(x, 2)].bg, Color::Indexed(236), "`checkout` is the chip: {row}");
+        let x = row.chars().position(|c| c == 'a').unwrap() as u16;
+        assert_ne!(buf[(x, 2)].bg, Color::Indexed(236), "{row}");
+    });
+}
+
+#[test]
+fn one_container_has_no_tab_row() {
+    let mut app = app("shop", false);
+    open_logs_with(&mut app, 3);
+    let screen = render_at(&mut app, 120, 20);
+    assert!(log_rows(&screen)[2].starts_with("line 0"), "{screen}");
+    assert!(!screen.contains("c next"), "{screen}");
+}
+
+#[test]
+fn log_status_counts_errors_and_warnings() {
+    let mut app = app("shop", false);
+    let view = open_logs_with(&mut app, 0);
+    let stamp = |i: usize, l: &str| format!("2026-01-01T00:00:{i:02}.000000000Z {l}");
+    let lines = vec![stamp(0, "ERROR a"), stamp(1, "WARN b"), stamp(2, "ERROR c"), stamp(3, "fine")];
+    app.update(AppEvent::LogLines { view, lines });
+    let screen = render_at(&mut app, 120, 20);
+    let top = screen.lines().nth(1).unwrap().trim_end_matches('"');
+    assert!(top.ends_with("● following · 2 errors · 1 warning ╮"), "{top}");
+    let mut app = self::app("shop", false);
+    let view = open_logs_with(&mut app, 0);
+    let mut l = vec![stamp(0, "ERROR d")];
+    l.extend((5..8).map(|i| stamp(i, "WARN w")));
+    app.update(AppEvent::LogLines { view, lines: l });
+    let screen = render_at(&mut app, 120, 20);
+    let top = screen.lines().nth(1).unwrap().trim_end_matches('"');
+    assert!(top.ends_with("· 1 error · 3 warnings ╮"), "{top}");
+}
+
+#[test]
+fn error_lines_get_the_error_background() {
+    theme::with(theme::Palette::dark(), || {
+        let mut app = app("shop", false);
+        let view = open_logs_with(&mut app, 0);
+        let lines =
+            vec!["2026-01-01T00:00:00.000000000Z ERROR boom".into(), "2026-01-01T00:00:01.000000000Z fine".into()];
+        app.update(AppEvent::LogLines { view, lines });
+        let mut term = Terminal::new(TestBackend::new(100, 11)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        let y = (0..11).find(|&y| row_text(buf, y).contains("ERROR boom")).unwrap();
+        assert_eq!(buf[(90, y)].bg, Color::Indexed(52));
+        assert_ne!(buf[(90, y + 1)].bg, Color::Indexed(52));
+    });
 }

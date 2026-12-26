@@ -3,7 +3,7 @@ source: src/ui/tests.rs
 expression: screen
 ---
 " kpilot   dev  ns shop  dev · dev                                                             ● live"
-"╭ logs shop/web-1 last 5m follow timestamps wrap ──────────────────────────────────────────────────╮"
+"╭ logs shop/web-1 last 5m follow timestamps wrap ───────────────────────────────────── ● following ╮"
 "│— last 5m —                                                                                       │"
 "│recent 0                                                                                          │"
 "│recent 1                                                                                          │"

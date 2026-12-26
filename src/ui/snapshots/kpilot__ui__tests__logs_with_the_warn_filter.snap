@@ -3,7 +3,7 @@ source: src/ui/tests.rs
 expression: screen
 ---
 " kpilot   dev  ns shop  dev · dev                                                             ● live"
-"╭ logs shop/web-1 warn+ follow timestamps wrap ────────────────────────────────────────────────────╮"
+"╭ logs shop/web-1 warn+ follow timestamps wrap ──────────────── ● following · 2 errors · 1 warning ╮"
 "│WARN cache cold                                                                                   │"
 "│{"level":"error","msg":"db down"}                                                                 │"
 "│panic: nil map                                                                                    │"

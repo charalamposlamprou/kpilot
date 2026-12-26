@@ -41,7 +41,13 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
     }
     let state: usize = title.iter().map(|s| s.content.chars().count()).sum();
     // Inside the corners, with a space either side of the name.
-    let room = (area.width as usize).saturating_sub(2 + state + 2).max(12);
+    let status = status(view, ended);
+    let status_w: usize = status.as_ref().map_or(0, Line::width);
+    // The switches below take about 30 columns; a status that would crowd
+    // out what changes the lines shown is left off.
+    let status = status.filter(|_| area.width as usize >= 2 + state + 2 + 12 + 30 + status_w);
+    let status_w = if status.is_some() { status_w } else { 0 };
+    let room = (area.width as usize).saturating_sub(2 + state + 2 + status_w).max(12);
     title.insert(0, Span::styled(format!(" {} ", fit(&view.title(), room)), theme::title()));
     if !ended {
         title.push(flag(view.follow, "follow"));
@@ -50,9 +56,15 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
     if view.json {
         title.push(flag(true, "json"));
     }
-    let block = super::frame::main_block(Line::from(title), None);
-    let inner = block.inner(area);
+    let block = super::frame::main_block(Line::from(title), status);
+    let mut inner = block.inner(area);
     block.render(area, buf);
+    // The tabs take the first row; the lines start below.
+    if let Some(row) = tabs(view).filter(|_| inner.height > 1) {
+        Paragraph::new(row).render(Rect { height: 1, ..inner }, buf);
+        inner.y += 1;
+        inner.height -= 1;
+    }
     let height = inner.height as usize;
     view.height = height;
     view.width = inner.width as usize;
@@ -113,6 +125,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
     } else {
         room
     };
+    // Which of the lines drawn are errors: their rows are tinted whole.
+    let errors: Vec<bool> = visible[start..]
+        .iter()
+        .take(room)
+        .map(|(_, l)| l.level == Severity::Error && LogView::mark_text(l).is_none())
+        .collect();
     let mut lines: Vec<Line> = visible[start..]
         .iter()
         .take(room)
@@ -168,11 +186,82 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
     if let Some((note, style)) = end_note {
         lines.push(Line::styled(note, style));
     }
+    let tint = theme::error_line().bg.filter(|_| errors.contains(&true));
+    let rows: Vec<usize> = match tint {
+        // The rows a line takes, as the paragraph wraps it.
+        Some(_) if view.wrap => {
+            lines.iter().map(|l| Paragraph::new(l.clone()).wrap(Wrap { trim: false }).line_count(inner.width)).collect()
+        }
+        _ => vec![1; lines.len()],
+    };
     let mut p = Paragraph::new(lines);
     if view.wrap {
         p = p.wrap(Wrap { trim: false });
     }
     p.render(inner, buf);
+    if let Some(bg) = tint {
+        let mut row = 0;
+        for (&error, &n) in errors.iter().zip(&rows) {
+            if error && row < height {
+                let area = Rect { y: inner.y + row as u16, height: n.min(height - row) as u16, ..inner };
+                buf.set_style(area, Style::new().bg(bg));
+            }
+            row += n;
+        }
+    }
+}
+
+/// The container tabs: each name, then `all containers`, the current one a
+/// chip; `None` unless the view holds more than one container.
+fn tabs(view: &LogView) -> Option<Line<'static>> {
+    if view.containers.len() < 2 {
+        return None;
+    }
+    let current = view.only.map_or(view.containers.len(), usize::from);
+    let names = view.containers.iter().map(String::as_str).chain(["all containers"]);
+    let mut spans = Vec::new();
+    for (i, name) in names.enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+        }
+        spans.push(if i == current {
+            Span::styled(format!(" {name} "), theme::chip())
+        } else {
+            Span::styled(name.to_owned(), theme::sub())
+        });
+    }
+    spans.extend([
+        Span::raw("  "),
+        Span::styled("c", theme::key()),
+        Span::raw(" "),
+        Span::styled("next", theme::sub()),
+    ]);
+    Some(Line::from(spans))
+}
+
+/// The right title: following (a paused view says so on the left), then
+/// the errors and warnings among the lines held.
+fn status(view: &LogView, ended: bool) -> Option<Line<'static>> {
+    let (errors, warnings) = view.severity_counts();
+    let plural = |n: usize, one: &str| if n == 1 { format!("{n} {one}") } else { format!("{n} {one}s") };
+    let mut parts: Vec<Span<'static>> = Vec::new();
+    if view.follow && !ended {
+        parts.push(Span::styled("● following", theme::ok()));
+    }
+    for (n, name, style) in [(errors, "error", theme::error()), (warnings, "warning", theme::warn())] {
+        if n > 0 {
+            if !parts.is_empty() {
+                parts.push(Span::styled(" · ", theme::label()));
+            }
+            parts.push(Span::styled(plural(n, name), style));
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    parts.insert(0, Span::raw(" "));
+    parts.push(Span::raw(" "));
+    Some(Line::from(parts))
 }
 
 /// A plain line's colour by the rule `!` uses: errors red, warnings amber.

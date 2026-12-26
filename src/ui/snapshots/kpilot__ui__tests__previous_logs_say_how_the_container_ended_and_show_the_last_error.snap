@@ -3,7 +3,7 @@ source: src/ui/tests.rs
 expression: screen
 ---
 " kpilot   dev  ns shop  dev · dev                                                                                 ● live"
-"╭ logs shop/web-1 (previous · exited 20 Error 07:18:23Z) timestamps wrap ──────────────────────────────────────────────╮"
+"╭ logs shop/web-1 (previous · exited 20 Error 07:18:23Z) timestamps wrap ───────────────────────────────────── 1 error ╮"
 "│level=info msg=step16                                                                                                 │"
 "│level=info msg=step17                                                                                                 │"
 "│level=info msg=step18                                                                                                 │"
