@@ -570,7 +570,7 @@ pub(crate) fn load_source(source: Option<ConfigSource>, explicit: bool) -> Resul
     if let ConfigSource::Old { old, new } = &source {
         let w = format!("config read from {}; move it to {}", old.display(), new.display());
         tracing::warn!("{w}");
-        warnings.push(w);
+        warnings.insert(0, w);
     }
     Ok((config, warnings))
 }
@@ -1172,6 +1172,19 @@ confirm = "type-name"
         let (c, w) = load_source(Some(src), false).unwrap();
         assert_eq!(c.skin, Some(Skin::Dark));
         assert_eq!(w, [format!("config read from {}; move it to {}", old.display(), new.display())]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_move_notice_comes_first_among_the_warnings() {
+        let dir = scratch("old-load-first");
+        let old = dir.join("k9s-rs").join("config.toml");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "skin = \"dark\"\nbogus_key = 1\n").unwrap();
+        let src = config_location(Some(&dir), Path::new("/h")).unwrap();
+        let (_, w) = load_source(Some(src), false).unwrap();
+        assert!(w.len() >= 2, "{w:?}");
+        assert!(w[0].starts_with("config read from "), "{w:?}");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

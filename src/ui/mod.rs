@@ -403,7 +403,7 @@ fn header_line(app: &App, width: usize) -> Line<'static> {
     left.push(Span::styled(cut_start(ns, ns_cells), theme::ns_pill()));
     if shape.who && who_w > 0 {
         left.push(Span::raw("  "));
-        left.push(Span::styled(who_text, theme::sub()));
+        left.push(Span::styled(who_text, theme::label()));
     }
     let right = right(&shape);
     let right_w: usize = right.iter().map(Span::width).sum();

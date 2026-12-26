@@ -564,7 +564,8 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut PulsesView, now: i64, metri
     // header and three rows (or all of them, if fewer). With none, the
     // tiles have only to fit themselves.
     let bordered_h: u16 = heights_for(true).iter().sum();
-    let need = if list.is_empty() { 0 } else { 1 + list.len().min(3) as u16 + 1 };
+    // The header stays even with nothing to list: a blank line and the header.
+    let need = if list.is_empty() { 2 } else { 1 + list.len().min(3) as u16 + 1 };
     let bordered = y + bordered_h + need <= bottom;
     let heights = heights_for(bordered);
     let tiles_h: u16 = heights.iter().sum();

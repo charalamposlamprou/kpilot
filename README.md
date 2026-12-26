@@ -717,7 +717,7 @@ parses, so a broken edit is never saved. One that doesn't parse reopens with
 the error at the top (`# error: …`, naming the line); fix it, or save it
 again unchanged to give up, which leaves the file as it was and flashes
 `config edit discarded: <error>`. A saved file applies at once, without a
-restart: aliases, guardrails, the context's alias, the skin and
+restart: aliases, guardrails, the context's alias, the skin, `sidebar` and
 `readonly`. A change to `readonly` applies in place, with no reconnect: the
 cluster client refuses (or allows) changes from then on, and your views,
 namespace, port-forwards and running actions stay as they were.

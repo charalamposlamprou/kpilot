@@ -62,6 +62,8 @@ pub fn migrate_state_file(old: &Path, new: &Path) -> std::io::Result<PathBuf> {
     let moved = new.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::rename(old, new));
     match moved {
         Ok(()) => Ok(new.to_path_buf()),
+        // Another process moved it first: its copy is the one.
+        Err(_) if new.exists() => Ok(new.to_path_buf()),
         Err(e) => {
             tracing::warn!(old = %old.display(), new = %new.display(), "moving the state file: {e}");
             Ok(old.to_path_buf())
@@ -521,5 +523,15 @@ mod tests {
         assert_eq!(path.file_name().unwrap(), "state.toml");
         assert_eq!(path.parent(), crate::logging::default_log_path().parent());
         assert!(path.ends_with("kpilot/state.toml"), "{}", path.display());
+    }
+
+    #[test]
+    fn a_state_file_already_moved_by_another_process_is_the_new_one() {
+        let dir = std::env::temp_dir().join(format!("kpilot-migrate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (old, new) = (dir.join("old.toml"), dir.join("new.toml"));
+        std::fs::write(&new, "").unwrap();
+        assert_eq!(migrate_state_file(&old, &new).unwrap(), new);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -340,7 +340,7 @@ pub fn count() -> Style {
 }
 
 pub fn header() -> Style {
-    Style::new().fg(current().dim).add_modifier(Modifier::BOLD)
+    Style::new().fg(current().sub).add_modifier(Modifier::BOLD)
 }
 
 pub fn sort_arrow() -> Style {
@@ -469,6 +469,11 @@ mod tests {
     fn classic_is_the_old_dark() {
         let c = Palette::classic();
         assert_eq!(c.accent, Color::Indexed(37));
+        assert_eq!(
+            (c.warn, c.error, c.dim, c.ok),
+            (Color::Indexed(214), Color::Indexed(167), Color::Indexed(244), Color::Indexed(71))
+        );
+        assert_eq!(c.cursor_bg, Some(Color::Indexed(235)));
         assert_eq!((c.border, c.sub, c.key_fg), (c.dim, c.dim, c.accent));
         assert_eq!((c.chip_bg, c.error_line_bg), (None, None));
         assert_eq!(Palette::for_skin(Skin::Classic, true), c);

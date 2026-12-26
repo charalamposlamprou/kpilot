@@ -6113,6 +6113,24 @@ mod pulses {
     }
 
     #[test]
+    fn all_healthy_keeps_the_warnings_header_at_small_sizes() {
+        let mut app = opened("apps");
+        for kind in TileKind::ORDER {
+            if kind == TileKind::Nodes {
+                continue;
+            }
+            send(&mut app, kind, Vec::new());
+        }
+        statuses(&mut app, TileKind::Nodes, &[("node-a", "Ready", Health::Ok)]);
+        statuses(&mut app, TileKind::Pods, &[("web-1", "Running", Health::Ok)]);
+        events(&mut app, &[]);
+        for (w, h) in [(80, 24), (100, 24), (120, 30), (80, 30)] {
+            let screen = render_at(&mut app, w, h);
+            assert!(screen.contains("Warnings (last hour)"), "{w}x{h}\n{screen}");
+        }
+    }
+
+    #[test]
     fn all_healthy() {
         let mut app = opened("apps");
         for kind in TileKind::ORDER {
@@ -6440,6 +6458,48 @@ fn the_table_status_counts_position_and_failures() {
     let buf = buffer_at(&mut app, theme::Palette::dark(), 100, 14);
     let y = 1;
     assert!(row_text(&buf, y).trim_end().ends_with(" 2 of 4 · 1 failing ╮"), "{}", row_text(&buf, y));
+}
+
+#[test]
+fn the_table_status_yields_to_the_filter_and_reconnect_badge() {
+    let mut app = app("a-rather-long-namespace-name", false);
+    pods(&mut app, &[("a-rather-long-namespace-name", "web-crash", 45), ("a-rather-long-namespace-name", "web-2", 60)]);
+    keys(&mut app, "/web\n");
+    let id = top_id(&app);
+    let health = WatchHealth::Reconnecting { since: app.now - 12, error: "refused".into(), unreachable: true };
+    app.update(AppEvent::WatchHealth { view: id, health });
+    for w in [80, 60, 40] {
+        let buf = buffer_at(&mut app, theme::Palette::dark(), w, 14);
+        let top = row_text(&buf, 1);
+        let left = top.split('╮').next().unwrap();
+        if w == 80 {
+            assert!(left.contains("</web>") && left.contains("⟳ reconnecting 12s"), "{top}");
+            assert!(!left.contains("of 2 ·"), "{top}");
+        }
+        assert!(!top.contains(" of 2 · 1 failing") || w == 200, "{top}");
+        // No title is drawn over another.
+        assert!(!top.contains("reconnecti 1"), "{top}");
+    }
+}
+
+#[test]
+fn the_table_header_is_the_sub_colour() {
+    let mut app = four_pods();
+    let buf = buffer_at(&mut app, theme::Palette::dark(), 100, 14);
+    let (x, y) = find(&buf, "NAME");
+    assert_eq!(buf[(x, y)].fg, Color::Indexed(146));
+}
+
+#[test]
+fn a_recently_restarted_ok_pod_has_a_warn_glyph() {
+    let dark = theme::Palette::dark();
+    let mut app = app("shop", false);
+    let now = app.now;
+    restarted_pod(&mut app, 7, Some(now - 4));
+    let buf = buffer_with(dark, &mut app);
+    let (x, y) = find(&buf, "Running");
+    assert_eq!(buf[(x - 2, y)].symbol(), "◐");
+    assert_eq!(buf[(x - 2, y)].fg, dark.warn);
 }
 
 #[test]

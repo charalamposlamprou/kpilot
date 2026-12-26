@@ -50,18 +50,24 @@ fn status_glyphs(view: &TableView) -> bool {
 
 /// The right of the title: where the cursor is, and how many rows fail.
 /// Nothing while loading or with no rows.
-fn table_status(view: &TableView) -> Option<Line<'static>> {
+fn table_status(view: &TableView, room: usize) -> Option<Line<'static>> {
     let model = &view.model;
     if !model.loaded() || model.is_empty() {
         return None;
     }
     let failing = model.failing();
-    let mut spans = vec![Span::styled(format!(" {} of {}", model.cursor() + 1, model.len()), theme::count())];
+    let mut spans = vec![Span::styled(format!(" {} of {}", model.cursor() + 1, model.len()), theme::sub())];
     if failing > 0 {
         spans.push(Span::styled(format!(" · {failing} failing"), theme::error()));
     }
     spans.push(Span::raw(" "));
-    Some(Line::from(spans))
+    // Drop the failing part first, then the whole status, rather than
+    // draw over the left title.
+    let width = |spans: &[Span]| spans.iter().map(|s| s.content.chars().count()).sum::<usize>();
+    if width(&spans) > room && failing > 0 {
+        spans.drain(1..2);
+    }
+    (width(&spans) <= room).then(|| Line::from(spans))
 }
 
 /// (header, width, kind, sort key, cell index or None for NAMESPACE/NAME, optional)
@@ -181,7 +187,10 @@ pub fn draw(
     if let WatchHealth::Reconnecting { since, .. } = &view.health {
         title.push(Span::styled(format!("⟳ reconnecting {} ", age::format(*since, now, &mut age_buf)), theme::warn()));
     }
-    let block = super::frame::main_block(Line::from(title), table_status(view));
+    // Inside the corners, with a space of air between the two titles.
+    let title_w: usize = title.iter().map(|s| s.content.chars().count()).sum();
+    let status = table_status(view, (area.width as usize).saturating_sub(2 + title_w + 1));
+    let block = super::frame::main_block(Line::from(title), status);
     block.render(area, buf);
     if inner.height == 0 || inner.width == 0 {
         return 0;
@@ -380,7 +389,7 @@ pub fn draw(
             let glyph = glyphs && *name == STATUS;
             let off = if glyph { GLYPH } else { 0 };
             if glyph && w >= GLYPH {
-                let (g, gs) = theme::health(row.health);
+                let (g, gs) = theme::health(health);
                 buf.set_string(x, y, g.to_string(), style.patch(gs));
             }
             let start = if kind.right() { x + w.saturating_sub(text.chars().count() as u16) } else { x + off.min(w) };
