@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.52.0 — k9s-rs is now kpilot
+- k9s-rs is renamed kpilot: the binary, the crate, the repository (`charalamposlamprou/kpilot`; GitHub redirects the old address), the Homebrew formula and the release assets (`kpilot-<target>.tar.xz`, `kpilot-installer.sh`). Nothing else about how it works changed.
+- Config: kpilot reads `kpilot/config.toml` under `$XDG_CONFIG_HOME`. If only the old `k9s-rs/config.toml` exists it is still read from there, and a one-time notice says so: `config read from <old path>; move it to <new path>`. The file is not moved for you.
+- State: `state.toml` and `update.toml` now live in `$XDG_STATE_HOME/kpilot/`; the old ones are moved there once, so your remembered namespaces and update check carry over. The log is `kpilot/kpilot.log`.
+- Environment: `KPILOT_LOG` and `KPILOT_NO_UPDATE_CHECK` replace `K9SRS_LOG` and `K9SRS_NO_UPDATE_CHECK`; the old names are still honoured when the new ones are unset.
+- Homebrew: `brew upgrade` moves an installed k9s-rs to kpilot, through the formula rename in the tap. Or `brew install kpilot`.
+- Shell completion: regenerate it with `kpilot completion <shell>`; the old script completes `k9s-rs`. `alias k9s-rs=kpilot` keeps the old habit.
+- Renamed with it: the PVC browser helper pod is `kpilot-browse-*` (label `app.kubernetes.io/managed-by=kpilot`), kubeconfig backups are `<file>.kpilot-<time>.bak`, and a failed config save leaves `config.toml.kpilot-failed`.
+- Left untouched, and safe to delete: old kubeconfig backups (`*.k9s-rs-*.bak`) and the old discovery cache directory (`$XDG_CACHE_HOME/k9s-rs/`).
+
 ## v0.51.1 — Exit when the terminal goes away; signals quit even without one
 - Closing the terminal tab (or losing an ssh/tmux pane) while k9s-rs runs now makes it exit at once. Before, it could keep running in the background at 100% CPU forever, ignoring SIGHUP and SIGTERM.
 - SIGTERM and SIGHUP quit k9s-rs within a fraction of a second even when the terminal is already gone (exit 143 / 129; `:q` still exits 0).
@@ -131,4 +141,4 @@
 - Argo Rollouts are listed with strategy, step, weight and phase, with explain for paused, aborted or failed rollouts.
 - Built from Kubernetes objects alone: no Argo CD login, and nothing changes if Argo isn't installed.
 
-Earlier versions: https://github.com/charalamposlamprou/k9s-rs/releases
+Earlier versions: https://github.com/charalamposlamprou/kpilot/releases

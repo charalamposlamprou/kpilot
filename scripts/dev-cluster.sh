@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A throwaway KinD cluster for trying k9s-rs against a real API server.
+# A throwaway KinD cluster for trying kpilot against a real API server.
 #
 #   scripts/dev-cluster.sh up      create the cluster, with metrics-server (idempotent)
 #   scripts/dev-cluster.sh seed    create test workloads (idempotent)
@@ -14,7 +14,7 @@
 # read or written. It refuses to touch a cluster of the same name that it
 # didn't create.
 #
-# Env: K9SRS_DEV_CLUSTER  cluster name (default: k9srs-dev; context kind-<name>)
+# Env: KPILOT_DEV_CLUSTER  cluster name (default: kpilot-dev; context kind-<name>)
 #
 # If image pulls hang on macOS, Docker Desktop's credential helper is probably
 # waiting on the keychain. Public images need no credentials, so
@@ -22,7 +22,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NAME="${K9SRS_DEV_CLUSTER:-k9srs-dev}"
+NAME="${KPILOT_DEV_CLUSTER:-kpilot-dev}"
 DEV="$ROOT/.dev"
 MARK="$DEV/$NAME.created"
 export KUBECONFIG="$DEV/kubeconfig"
@@ -152,13 +152,13 @@ spec:
   selector: {matchLabels: {app: badimage}}
   template:
     metadata: {labels: {app: badimage}}
-    spec: {containers: [{name: app, image: "nginx:does-not-exist-k9srs"}]}
+    spec: {containers: [{name: app, image: "nginx:does-not-exist-kpilot"}]}
 ---
 apiVersion: v1
 kind: Pod
 metadata: {name: nowhere, namespace: shop}
 spec:
-  nodeSelector: {k9srs.dev/nowhere: "true"}
+  nodeSelector: {kpilot.dev/nowhere: "true"}
   containers: [{name: app, image: "registry.k8s.io/pause:3.10"}]
 ---
 apiVersion: v1
@@ -233,7 +233,7 @@ spec:
   template:
     metadata: {labels: {app: pending}}
     spec:
-      nodeSelector: {k9srs.dev/nowhere: "true"}
+      nodeSelector: {kpilot.dev/nowhere: "true"}
       containers: [{name: pause, image: registry.k8s.io/pause:3.10}]
 YAML
   done | "${k[@]}" apply -f - >/dev/null
@@ -289,7 +289,7 @@ apiVersion: v1
 kind: Pod
 metadata: {name: image-missing}
 spec:
-  containers: [{name: app, image: "busybox:no-such-tag-k9srs"}]
+  containers: [{name: app, image: "busybox:no-such-tag-kpilot"}]
 ---
 apiVersion: v1
 kind: Pod
@@ -324,7 +324,7 @@ apiVersion: v1
 kind: Pod
 metadata: {name: unschedulable-selector}
 spec:
-  nodeSelector: {disk: nvme-k9srs}
+  nodeSelector: {disk: nvme-kpilot}
   containers: [{name: app, image: busybox:1.36, command: [sleep, "1000000"]}]
 ---
 apiVersion: v1
@@ -404,7 +404,7 @@ spec:
   template:
     metadata: {labels: {app: deploy-stalled}}
     spec:
-      containers: [{name: app, image: "busybox:no-such-tag-k9srs"}]
+      containers: [{name: app, image: "busybox:no-such-tag-kpilot"}]
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -431,7 +431,7 @@ spec:
   template:
     metadata: {labels: {app: deploy-unschedulable}}
     spec:
-      nodeSelector: {disk: nvme-k9srs}
+      nodeSelector: {disk: nvme-kpilot}
       containers:
       - name: app
         image: busybox:1.36
@@ -520,7 +520,7 @@ spec:
       patches:
       - target: {kind: Deployment, name: guestbook-ui}
         patch: |-
-          - {op: replace, path: /spec/template/spec/containers/0/image, value: "nginx:does-not-exist-k9srs"}
+          - {op: replace, path: /spec/template/spec/containers/0/image, value: "nginx:does-not-exist-kpilot"}
           - {op: add, path: /spec/progressDeadlineSeconds, value: 15}
   destination: {server: https://kubernetes.default.svc, namespace: degraded}
   syncPolicy: {automated: {}, syncOptions: [CreateNamespace=true]}

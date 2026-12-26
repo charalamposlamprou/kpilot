@@ -76,9 +76,9 @@ class Session:
         self.proc = subprocess.Popen(
             ["/bin/sh", "-c", wrapper, "sh", *cmd], stdin=self.slave, stdout=self.slave, stderr=self.slave,
             preexec_fn=make_ctty, # No release check: a driven run never goes to the network
-            # (--env K9SRS_NO_UPDATE_CHECK= can't undo it: set is set).
+            # (--env KPILOT_NO_UPDATE_CHECK= can't undo it: set is set).
             env={**os.environ, "TERM": "xterm-256color", "TTY_FILE": self.tty_file,
-                 "K9SRS_NO_UPDATE_CHECK": "1", **env},
+                 "KPILOT_NO_UPDATE_CHECK": "1", **env},
         )
 
     def pump(self, timeout):

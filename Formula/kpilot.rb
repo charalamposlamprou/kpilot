@@ -1,24 +1,24 @@
-class K9sRs < Formula
+class Kpilot < Formula
   desc "A fast, keyboard-driven terminal UI for Kubernetes"
-  homepage "https://github.com/charalamposlamprou/k9s-rs"
+  homepage "https://github.com/charalamposlamprou/kpilot"
   version "0.51.1"
   if OS.mac?
     if Hardware::CPU.arm?
-      url "https://github.com/charalamposlamprou/k9s-rs/releases/download/v0.51.1/k9s-rs-aarch64-apple-darwin.tar.xz"
+      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.51.1/kpilot-aarch64-apple-darwin.tar.xz"
       sha256 "d31b14450704fa59d4c96048b3fdfc0f50ac4446f1d6855865ee2ba6e15553df"
     end
     if Hardware::CPU.intel?
-      url "https://github.com/charalamposlamprou/k9s-rs/releases/download/v0.51.1/k9s-rs-x86_64-apple-darwin.tar.xz"
+      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.51.1/kpilot-x86_64-apple-darwin.tar.xz"
       sha256 "4ed0f62dd50bc36d16b198a45e1f641c0274c38091fb023b0c8e1070d2dd3b9a"
     end
   end
   if OS.linux?
     if Hardware::CPU.arm?
-      url "https://github.com/charalamposlamprou/k9s-rs/releases/download/v0.51.1/k9s-rs-aarch64-unknown-linux-musl.tar.xz"
+      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.51.1/kpilot-aarch64-unknown-linux-musl.tar.xz"
       sha256 "9ccff3a7ebe1f91fed104ee7db15a11b7d541d3303ada3ad617bc83259bfaa05"
     end
     if Hardware::CPU.intel?
-      url "https://github.com/charalamposlamprou/k9s-rs/releases/download/v0.51.1/k9s-rs-x86_64-unknown-linux-gnu.tar.xz"
+      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.51.1/kpilot-x86_64-unknown-linux-gnu.tar.xz"
       sha256 "0b4ca338e31502a476a310048cf599893d4929c6334245eb3fc8f815cf53de49"
     end
   end
@@ -52,16 +52,16 @@ class K9sRs < Formula
 
   def install
     if OS.mac? && Hardware::CPU.arm?
-      bin.install "k9s-rs"
+      bin.install "kpilot"
     end
     if OS.mac? && Hardware::CPU.intel?
-      bin.install "k9s-rs"
+      bin.install "kpilot"
     end
     if OS.linux? && Hardware::CPU.arm?
-      bin.install "k9s-rs"
+      bin.install "kpilot"
     end
     if OS.linux? && Hardware::CPU.intel?
-      bin.install "k9s-rs"
+      bin.install "kpilot"
     end
 
     install_binary_aliases!

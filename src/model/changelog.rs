@@ -25,11 +25,11 @@ pub const TEST_CHANGELOG: &str = "# Changelog
 ## v0.36.0 — Port-forwards
 - `shift-f` forwards a port
 
-Earlier versions: https://github.com/charalamposlamprou/k9s-rs/releases
+Earlier versions: https://github.com/charalamposlamprou/kpilot/releases
 ";
 
 /// Where older notes are.
-pub const EARLIER: &str = "Earlier versions: https://github.com/charalamposlamprou/k9s-rs/releases";
+pub const EARLIER: &str = "Earlier versions: https://github.com/charalamposlamprou/kpilot/releases";
 
 /// One release's notes.
 #[derive(Debug, Clone, PartialEq, Eq)]

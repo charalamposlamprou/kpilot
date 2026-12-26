@@ -1,6 +1,6 @@
-# k9s-rs
+# kpilot
 
-A fast, keyboard-driven terminal UI for Kubernetes, written in Rust.
+kpilot (formerly k9s-rs) — a fast, keyboard-driven terminal UI for Kubernetes, written in Rust.
 
 Inspired by [k9s](https://github.com/derailed/k9s). This is an independent rewrite of the idea, not a port of its code.
 
@@ -44,26 +44,49 @@ Inspired by [k9s](https://github.com/derailed/k9s). This is an independent rewri
 - Safe by default: every destructive action asks first, `--readonly` disables them all,
   and Secrets are never shown decoded unless you ask
 
+## Coming from k9s-rs
+
+kpilot is k9s-rs under a new name; nothing else changed. The repository moved to
+`charalamposlamprou/kpilot` (GitHub redirects the old address), and the binary is now `kpilot`.
+
+- **Config:** `$XDG_CONFIG_HOME/kpilot/config.toml` (`~/.config/kpilot/config.toml`). If only the old
+  `k9s-rs/config.toml` exists, it is read from there, with a one-time notice
+  (`config read from <old path>; move it to <new path>`). The file is not moved for you:
+  `mv ~/.config/k9s-rs ~/.config/kpilot` does it.
+- **State:** `state.toml` and `update.toml` live in `$XDG_STATE_HOME/kpilot/`
+  (`~/.local/state/kpilot/`); your old ones are moved there once, on first start. The log is
+  `kpilot/kpilot.log`.
+- **Environment:** `KPILOT_LOG` and `KPILOT_NO_UPDATE_CHECK`. The old `K9SRS_LOG` and
+  `K9SRS_NO_UPDATE_CHECK` are still honoured when the new ones are unset.
+- **Muscle memory:** `alias k9s-rs=kpilot`.
+- **Shell completion:** regenerate it, since the old script completes `k9s-rs`:
+  `kpilot completion zsh > ~/.zfunc/_kpilot` (and delete `_k9s-rs`).
+- **Homebrew:** `brew upgrade` moves an installed `k9s-rs` to `kpilot` (the tap renames the formula);
+  if it doesn't, `brew uninstall k9s-rs && brew install kpilot`. Retap with
+  `brew tap charalamposlamprou/kpilot https://github.com/charalamposlamprou/kpilot` if brew asks.
+- **Left behind:** kubeconfig backups named `*.k9s-rs-*.bak` and the old discovery cache
+  (`$XDG_CACHE_HOME/k9s-rs/`) are not touched; delete them when you like.
+
 ## Install
 
 **Homebrew** (macOS, Linux)
 
 ```sh
-brew tap charalamposlamprou/k9s-rs https://github.com/charalamposlamprou/k9s-rs
-brew trust charalamposlamprou/k9s-rs     # Homebrew asks once for third-party taps
-brew install k9s-rs
+brew tap charalamposlamprou/kpilot https://github.com/charalamposlamprou/kpilot
+brew trust charalamposlamprou/kpilot     # Homebrew asks once for third-party taps
+brew install kpilot
 ```
 
 **Shell installer** (macOS, Linux)
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/charalamposlamprou/k9s-rs/releases/latest/download/k9s-rs-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/charalamposlamprou/kpilot/releases/latest/download/kpilot-installer.sh | sh
 ```
 
 **From source**
 
 ```sh
-cargo install --locked --git https://github.com/charalamposlamprou/k9s-rs
+cargo install --locked --git https://github.com/charalamposlamprou/kpilot
 ```
 
 Release binaries are static (rustls, no OpenSSL) for macOS (Apple Silicon and
@@ -73,19 +96,19 @@ editor hand-off use Unix terminal APIs.
 ## Usage
 
 ```sh
-k9s-rs                        # current kubeconfig context
-k9s-rs --context kind-dev -n shop
-k9s-rs --readonly             # no action can change the cluster
-k9s-rs deploy -A              # open deployments, in all namespaces
-k9s-rs ctx                    # pick a context first
-k9s-rs completion zsh > ~/.zfunc/_k9s-rs
+kpilot                        # current kubeconfig context
+kpilot --context kind-dev -n shop
+kpilot --readonly             # no action can change the cluster
+kpilot deploy -A              # open deployments, in all namespaces
+kpilot ctx                    # pick a context first
+kpilot completion zsh > ~/.zfunc/_kpilot
 ```
 
 `[RESOURCE]` is any name or alias `:` accepts, a CRD's short name included
 (it waits for discovery to find those).
 
 With no usable current context (none set, or it isn't in the kubeconfig), or
-with `k9s-rs ctx`, k9s-rs starts on the contexts table (the cursor on the
+with `kpilot ctx`, kpilot starts on the contexts table (the cursor on the
 kubeconfig's current context, with no `●`, as nothing is connected) and says
 why; `enter` connects. `ctx --context NAME` says so when `NAME` doesn't exist, and a
 context that can't be used (an empty entry, say) is reported with its error.
@@ -94,38 +117,38 @@ one is picked, resource commands are refused.
 
 ### Contexts
 
-`:ctx` (and `k9s-rs ctx`) lists the kubeconfig's contexts, then, after them,
+`:ctx` (and `kpilot ctx`) lists the kubeconfig's contexts, then, after them,
 each cluster that has a user of exactly the same name, named after the cluster
 (as `aws eks update-kubeconfig` names its contexts) and marked `cluster +
 user` — unless a context already uses that cluster or already has that name.
 So the EKS clusters `aws eks update-kubeconfig` left behind still show after
 `kind` or `make cluster-up` adds a context of its own. These pairs exist only
-in k9s-rs's memory (nothing is written for them); they connect like any
+in kpilot's memory (nothing is written for them); they connect like any
 context: credential plugins, `--readonly`, `[[context]]` sections (matched on
 the cluster name), `:ctx` and `--context <cluster name>` all work.
 
 The list is read from the kubeconfig again each time `:ctx` opens (and on `r`
-in the picker, `k9s-rs ctx`'s included), so a context added while k9s-rs runs
+in the picker, `kpilot ctx`'s included), so a context added while kpilot runs
 — `kind create cluster`, say — shows without a restart. The list from connect
 shows at once; the cursor stays on the same context. If the file can't be
 read, a warning is flashed and the list stays as it was.
 
 A kubeconfig with no contexts at all (only clusters and users, as left by some
-tools) doesn't stop k9s-rs: it starts on the picker of those pairs. With no
+tools) doesn't stop kpilot: it starts on the picker of those pairs. With no
 such pair, the picker is empty and says how to add a context (`kubectl config
 set-context NAME --cluster CLUSTER --user USER`); `q` quits. With a usable
-current context, startup connects to it as always. `k9s-rs explain` has no
+current context, startup connects to it as always. `kpilot explain` has no
 picker: it names what `--context` can be.
 
 `ctrl-d` on a row of `:ctx` deletes it from the kubeconfig — the only thing
-k9s-rs ever writes there, and only what you pick. A confirm (Cancel first)
+kpilot ever writes there, and only what you pick. A confirm (Cancel first)
 lists exactly what goes: a context, with its cluster and its user only if no
 other context (nor a pair) uses them; a pair, its cluster and its user (unless
 a context uses that user). For the current context it says `this is the
-current context; k9s-rs stays connected until you switch`. On Delete, every
+current context; kpilot stays connected until you switch`. On Delete, every
 kubeconfig file in use (`--kubeconfig`, else each file of `KUBECONFIG`, else
 `~/.kube/config`) is first copied next to itself as
-`<name>.k9s-rs-<YYYYMMDD-HHMMSS>.bak` (mode 0600); then `kubectl config
+`<name>.kpilot-<YYYYMMDD-HHMMSS>.bak` (mode 0600); then `kubectl config
 delete-context`, `delete-cluster` and `delete-user` run as needed (10 s each,
 with the same `KUBECONFIG`/`--kubeconfig`, so kubectl edits the file that
 holds each entry), stopping at the first failure; a name is passed after `--`,
@@ -148,14 +171,14 @@ and so does one covering `delete` without `resources` (any resource); its
 
 ### Explain from the command line
 
-`k9s-rs explain` prints the explain view's report (`X`) as text and exits,
+`kpilot explain` prints the explain view's report (`X`) as text and exits,
 without starting the TUI: for scripts, CI and pasting into an issue.
 
 ```sh
-k9s-rs explain pod/web-1 -n shop        # a bare name is a pod: k9s-rs explain web-1 -n shop
-k9s-rs explain deploy/web -n shop       # any resource name or short name: sts/db, cj/nightly, pvc/data
-k9s-rs explain --all -n broken          # every pod of the namespace, one report each
-k9s-rs explain no/worker-1 --context kind-dev --color never > report.txt
+kpilot explain pod/web-1 -n shop        # a bare name is a pod: kpilot explain web-1 -n shop
+kpilot explain deploy/web -n shop       # any resource name or short name: sts/db, cj/nightly, pvc/data
+kpilot explain --all -n broken          # every pod of the namespace, one report each
+kpilot explain no/worker-1 --context kind-dev --color never > report.txt
 ```
 
 It connects like the TUI (same kubeconfig, context and config) but always
@@ -176,7 +199,7 @@ nothing found, `1` findings, `2` an error (no kubeconfig, unknown kind,
 
 A kubeconfig user with an `exec` credential plugin (`aws eks get-token`,
 kubelogin, gke-gcloud-auth-plugin) never gets the terminal while the TUI runs:
-k9s-rs runs it as if the kubeconfig said `interactiveMode: Never` (in memory;
+kpilot runs it as if the kubeconfig said `interactiveMode: Never` (in memory;
 the file isn't changed), with its input closed and its output captured, on
 connect and when its token is due: once per connect, then a minute before
 the token expires by the clock (halfway through, for one that lives under two
@@ -186,15 +209,15 @@ is stopped.
 Plugins that hand out a client certificate (with its key) are left to kube's
 own exec support, quiet too.
 
-k9s-rs never logs in: it never runs a login command (no `aws sso login`),
+kpilot never logs in: it never runs a login command (no `aws sso login`),
 never gives a plugin the terminal, and never prompts. A plugin that fails, at
-startup, on `:ctx` or when its token is due, doesn't stop k9s-rs: the TUI opens
+startup, on `:ctx` or when its token is due, doesn't stop kpilot: the TUI opens
 (or stays) on the context, the header says `✗ can't connect`, and an error line
 above the flash says what to run, until it works:
 
 - `AWS credentials expired or missing: run aws sso login --profile P` when the
   plugin is `aws` and its profile is an SSO one. The profile is the plugin's
-  `--profile` arg, else `AWS_PROFILE` in its env, else in k9s-rs's, else
+  `--profile` arg, else `AWS_PROFILE` in its env, else in kpilot's, else
   `default` (then plain `aws sso login`); `AWS_DEFAULT_PROFILE` counts after
   `AWS_PROFILE`. It is an SSO profile when its section of `~/.aws/config` (or
   `AWS_CONFIG_FILE`), `[profile P]` (or `[default]`), has `sso_start_url` or
@@ -208,7 +231,7 @@ above the flash says what to run, until it works:
   expired", "Could not load credentials").
 - `credentials: <the plugin's first line>` for anything else.
 
-Log in in another terminal: k9s-rs runs the plugin again, quietly and off the
+Log in in another terminal: kpilot runs the plugin again, quietly and off the
 UI, every 10 seconds (never more often; after a run stopped for taking over a
 minute, after 60 seconds, doubling up to 10 minutes), and once it works
 connects by itself, keeping the views, with `✓ connected to <context>`;
@@ -218,7 +241,7 @@ same context waits for a run in flight; a context gone from the kubeconfig is
 said once, and the plugin isn't run for it.
 
 When the server stops answering at the connection level (refused, unreachable,
-DNS, TLS), k9s-rs reads the kubeconfig again, from the second failure in a row
+DNS, TLS), kpilot reads the kubeconfig again, from the second failure in a row
 and at most every 5 seconds (only read, never written). If the context's
 connection details changed (a kind cluster re-created on a new port, say: its
 server and CA), it reconnects to the same context and keeps the views,
@@ -234,9 +257,9 @@ again. A CA is compared by its data or file path, not by the file's contents.
 Completions, for `zsh`, `bash`, `fish`, `elvish` or `powershell`:
 
 ```sh
-k9s-rs completion zsh > ~/.zfunc/_k9s-rs        # with ~/.zfunc in $fpath, before compinit
-k9s-rs completion bash > ~/.local/share/bash-completion/completions/k9s-rs
-k9s-rs completion fish > ~/.config/fish/completions/k9s-rs.fish
+kpilot completion zsh > ~/.zfunc/_kpilot        # with ~/.zfunc in $fpath, before compinit
+kpilot completion bash > ~/.local/share/bash-completion/completions/kpilot
+kpilot completion fish > ~/.config/fish/completions/kpilot.fish
 ```
 
 | Flag | |
@@ -247,13 +270,13 @@ k9s-rs completion fish > ~/.config/fish/completions/k9s-rs.fish
 | `-n, --namespace NS` | namespace to start in |
 | `--kubeconfig PATH` | kubeconfig file (default: `$KUBECONFIG`, then `~/.kube/config`) |
 | `--readonly` | disable every action that changes the cluster: the keys are gone and the client refuses too |
-| `--log-file PATH` | default: `$XDG_STATE_HOME/k9s-rs/k9s-rs.log` (`~/.local/state/k9s-rs/`) |
-| `--log-level FILTER` | `info` by default; also `K9SRS_LOG` |
+| `--log-file PATH` | default: `$XDG_STATE_HOME/kpilot/kpilot.log` (`~/.local/state/kpilot/`) |
+| `--log-level FILTER` | `info` by default; also `KPILOT_LOG` |
 
 Logs never go to the terminal.
 
 The two rows at the bottom are the key grid: the keys valid in the view on
-top, grouped as move/find │ look │ change │ help, with the k9s-rs version at
+top, grouped as move/find │ look │ change │ help, with the kpilot version at
 the bottom right (`v0.13.0 → v0.14.0` when a newer release is out; see
 [Config file](#config-file)). Keys that change the cluster are in red, in their own group;
 in read-only mode it reads `read-only` instead. The first key of *look* and
@@ -280,7 +303,7 @@ doesn't fit, it is a single line. `?` lists every key.
 | `h` | history. On an Argo CD Application, in its table, its resources (the selected child app's, else the app's) or its explain: its deploy history, newest first, live; `◆` marks the newest deploy when it is the revision the app is synced to. There `c` copies the compare link (what changed since the previous different revision) and `C` the commit link; nothing else acts on a deploy. On a Rollout, Deployment, StatefulSet or DaemonSet (in its table, its explain or its row among an app's resources): its revisions, and `c` copies a revision's images; on a Helm release (`:helm`): its revisions (see [Workload and Helm history](#workload-and-helm-history)). Works with `--readonly` |
 | `F` (shift) | in YAML, describe, logs, explain and events: fullscreen, the view alone with no header, breadcrumb or key grid; `esc` or `F` again restores it. In other tables: port-forward the selected pod or service: pick one of its TCP ports (skipped when there is one; a pod declaring none asks for the port), then the local port (pre-filled with the same number, or the number + 8000 below 1024). A service forwards to a ready pod behind it |
 | `:config` | the settings in effect for the current context and where each comes from (`--readonly`, a `[[context]]` section by number and match, the top level of the file, or the default), the config file's path (or `not created yet`), and the aliases and guardrails. A document view: `/` searches, `w` wraps, `F` is fullscreen; `e` edits the file (see [Config file](#config-file)) |
-| `:can-i` | what you're allowed to do with the kind on top: a table of VERB, RESOURCE, ALLOWED (`yes`, `no`, or `unknown` when the review failed or took over 2 s) and REASON, for get, list, watch, create, update, patch and delete, and the subresources k9s-rs uses: `exec`, `log`, `portforward` and `eviction` on pods, `scale` on Deployments, StatefulSets, ReplicaSets and Rollouts, `status` on Rollouts. In the namespace shown (`all` namespaces too); a cluster-scoped kind (nodes) is asked cluster-wide. `:can-i delete pods [<namespace>\|all]` answers one question on the status line: `yes: you can delete pods in shop` or `no: you can't delete pods in shop` (`pods/exec` works too). Asks the API server for access reviews, which are answered and not stored, so it works with `--readonly` |
+| `:can-i` | what you're allowed to do with the kind on top: a table of VERB, RESOURCE, ALLOWED (`yes`, `no`, or `unknown` when the review failed or took over 2 s) and REASON, for get, list, watch, create, update, patch and delete, and the subresources kpilot uses: `exec`, `log`, `portforward` and `eviction` on pods, `scale` on Deployments, StatefulSets, ReplicaSets and Rollouts, `status` on Rollouts. In the namespace shown (`all` namespaces too); a cluster-scoped kind (nodes) is asked cluster-wide. `:can-i delete pods [<namespace>\|all]` answers one question on the status line: `yes: you can delete pods in shop` or `no: you can't delete pods in shop` (`pods/exec` works too). Asks the API server for access reviews, which are answered and not stored, so it works with `--readonly` |
 | `:whatsnew` | what changed in each version, newest first, from the notes compiled into this build (the running version is marked `(current)`); also `:changelog`. After an upgrade a one-time notice says `updated to vX.Y.Z — :whatsnew shows what changed` (not on a first start or a downgrade). A document view: `/` searches, `w` wraps, `F` is fullscreen. Older notes: [CHANGELOG.md](CHANGELOG.md) and the releases page |
 | `:xray` | `:xray <kind> [<namespace>\|all]`: one Xray tree per object of the kind (`:xray rollouts apps`, `:xray secrets`), in the current namespace when none is given (see [Xray](#xray)) |
 | `:pulses [namespace\|all\|-A]` | the cluster's health on one screen, in the namespace given (it becomes the scope, as for a kind) or the current one (all namespaces when the scope is all); also `:pulse` (see [Pulses](#pulses)) |
@@ -348,7 +371,7 @@ or finished, or when that container has terminated and the pod won't restart it.
 Secrets are never shown decoded unless you ask: tables show their type and
 key count, YAML masks every value (and kubectl's last-applied copy of them),
 describe shows sizes, and `x` decodes only after a confirmation. Tables stay fast with 5,000+ pods. Discovery is cached in
-`$XDG_CACHE_HOME/k9s-rs/<context>/`, so CRDs complete from the first keypress.
+`$XDG_CACHE_HOME/kpilot/<context>/`, so CRDs complete from the first keypress.
 
 Port-forwards listen on `127.0.0.1` only and run in the background: they
 survive navigation and stop on a `:ctx` switch and on exit. Once the listener
@@ -377,7 +400,7 @@ within a minute, with no restart. `C` and `M` (shift) sort by them.
 
 When the cluster serves `applications.argoproj.io`, `:applications` (or `:app`) lists Argo CD
 Applications in whatever namespaces they live in (`-A` works; nothing is pinned to `argocd`).
-Everything is read from the Kubernetes objects: k9s-rs never calls Argo CD's API server or git.
+Everything is read from the Kubernetes objects: kpilot never calls Argo CD's API server or git.
 
 - **Table:** sync and health (colour-coded), revision, auto-sync (`on`, `on+prune+heal`,
   `off`), the last sync's result and age, and its message. A latest sync that Failed makes
@@ -435,7 +458,7 @@ Everything is read from the Kubernetes objects: k9s-rs never calls Argo CD's API
   and, on an app-of-apps, the child Applications that are unhealthy. Healthy apps cost no extra reads
   (an app of apps lists its children once). An app on another cluster is explained from its
   own status, without looking its resources up.
-  `k9s-rs explain applications/<name> -n <ns>` prints the same report.
+  `kpilot explain applications/<name> -n <ns>` prints the same report.
 - **Managed by Argo CD:** an object whose tracking annotation
   (`argocd.argoproj.io/tracking-id`) or label (`app.kubernetes.io/instance`) names an app,
   and which that app lists among its resources, is managed by it (the label alone says
@@ -510,7 +533,7 @@ Rollout web  2/2 Paused, step 1/4, 20%
 - It is a snapshot, not a watch: one list per kind per namespace, a few at a time, 5 s each.
   A list that is refused shows as `can't list rollouts: forbidden` above the tree, built from
   the rest. Secrets are only ever listed by name (metadata only, annotations dropped): their
-  values never reach k9s-rs. Works with `--readonly`.
+  values never reach kpilot. Works with `--readonly`.
 
 ### PVC browser
 
@@ -518,10 +541,10 @@ Rollout web  2/2 Paused, step 1/4, 20%
 it is, without writing a pod manifest:
 
 - **Asks first**, naming the helper pod, where it runs and its image:
-  `Browse PVC shop/data-0? Starts pod k9s-rs-browse-data-0-x7k2p on kind-worker with image
+  `Browse PVC shop/data-0? Starts pod kpilot-browse-data-0-x7k2p on kind-worker with image
   busybox:1.36, volume read-only; deleted when you leave.` The dialog starts on Cancel.
-- **The helper pod** `k9s-rs-browse-<pvc>-<5 random letters or digits>` (labels
-  `app.kubernetes.io/managed-by=k9s-rs`, `k9s-rs.io/browse=<pvc>`) mounts the claim at
+- **The helper pod** `kpilot-browse-<pvc>-<5 random letters or digits>` (labels
+  `app.kubernetes.io/managed-by=kpilot`, `kpilot.io/browse=<pvc>`) mounts the claim at
   `/data` **read-only** (both the volume and the mount), with no service account token and
   no `fsGroup` (which could change ownership on the volume). It runs as user 65534 with no
   privilege escalation, all capabilities dropped, the runtime's default seccomp profile and
@@ -547,13 +570,13 @@ it is, without writing a pod manifest:
   `kubectl cp <namespace>/<pod>:/data/<file> .` (the image needs `tar`; busybox has it).
 - **Cleanup:** the pod is deleted when you leave the shell (`✓ browse: helper pod deleted`),
   when the start is cancelled or fails, when the context is switched while it starts, and
-  when k9s-rs quits with one alive (best effort, up to 2 s; also on SIGTERM or SIGHUP, a
+  when kpilot quits with one alive (best effort, up to 2 s; also on SIGTERM or SIGHUP, a
   closed terminal, even with the shell open). Cleanup works even if the context became
   read-only meanwhile. If it couldn't delete the pod, the message leads with that:
-  `browse: helper pod <ns>/<pod> NOT deleted: <why>`. If k9s-rs is killed (SIGKILL), the
+  `browse: helper pod <ns>/<pod> NOT deleted: <why>`. If kpilot is killed (SIGKILL), the
   pod stops by itself within the hour (`activeDeadlineSeconds: 3600`, `sleep 3600`) but
   then stays as a finished (Failed or Succeeded) pod until deleted:
-  `kubectl delete pods -l app.kubernetes.io/managed-by=k9s-rs` removes any left.
+  `kubectl delete pods -l app.kubernetes.io/managed-by=kpilot` removes any left.
 - **Refused** by `--readonly`, a read-only context and guardrails with the action `browse`.
   A guardrail matches it on the PVC: `resources = ["pods"]` doesn't cover it,
   `resources = ["persistentvolumeclaims"]` (or omitted) does.
@@ -650,7 +673,7 @@ with `--keep-history` are hidden). `enter` or `h` opens a release's revisions: R
 UPDATED, STATUS, CHART, APP VERSION and Helm's DESCRIPTION, `◆` on the deployed one; `c` copies
 the revision (for `helm rollback`). They are read from Helm's own records, the Secrets (and
 ConfigMaps, when you may read them) labelled `owner=helm`: no `helm` binary is run. A record
-holds the release's values, which may be secrets; for these lists k9s-rs decodes only the
+holds the release's values, which may be secrets; for these lists kpilot decodes only the
 chart's name and versions and the revision's status, description and time, and shows, keeps or
 logs nothing else (a record that doesn't decode shows `-`). Without access to Secrets, `:helm`
 says so, with the server's reason. Helm keeps 10 revisions by default (`--history-max`).
@@ -673,8 +696,8 @@ watch runs unless one of these views is open.
 
 ### Config file
 
-Optional. k9s-rs reads `--config PATH`, else
-`$XDG_CONFIG_HOME/k9s-rs/config.toml`, else `~/.config/k9s-rs/config.toml`.
+Optional. kpilot reads `--config PATH`, else
+`$XDG_CONFIG_HOME/kpilot/config.toml`, else `~/.config/kpilot/config.toml`.
 A missing file is fine; with neither `HOME` nor `XDG_CONFIG_HOME` set, none is
 read (with a warning). Broken TOML stops startup with the line that's wrong,
 and a value of the wrong type with its section (`context 2: …`). An unknown
@@ -684,7 +707,7 @@ key is only a warning, shown once at startup.
 effect with where each comes from. `e` there opens the file in
 `$KUBE_EDITOR`, `$EDITOR` or `vi` (a missing file starts as a commented
 example of every key, and its directory is made when you save). A file that
-still starts with the help comments an older k9s-rs wrote, unedited, opens with
+still starts with the help comments an older kpilot wrote, unedited, opens with
 the current help in their place and the rest as it was, and saving it flashes
 `config saved; its help comments were updated` (quitting without writing,
 say `:x` on an unmodified buffer, leaves the file and its old help as they
@@ -702,7 +725,7 @@ namespace, port-forwards and running actions stay as they were.
 file, not the cluster. A symlinked config is written through to the file it
 points at, which is created if it doesn't exist yet. If a valid edit can't
 be saved (say the file is read-only), the config is left as it was and your
-edit is kept in `config.toml.k9srs-failed` beside it; the error names the
+edit is kept in `config.toml.kpilot-failed` beside it; the error names the
 file, and `:config` shows `kept edit: <path>` for as long as it exists. A later
 successful save does not remove it (the editor opens the config, not the kept
 copy): delete it yourself when you're done with it. Before a context is picked, `:config` shows only the top-level
@@ -731,18 +754,18 @@ alias = "payments-eu"          # a short name for a long context name
 helm_values = "all"            # stricter Helm values masking here
 ```
 
-Once a day at most, in the background, k9s-rs asks GitHub's API for the
-latest release (`api.github.com/repos/charalamposlamprou/k9s-rs/releases/latest`,
+Once a day at most, in the background, kpilot asks GitHub's API for the
+latest release (`api.github.com/repos/charalamposlamprou/kpilot/releases/latest`,
 with a 3 s timeout), through the proxy `HTTPS_PROXY` / `ALL_PROXY` name
 (`NO_PROXY` honoured) as the cluster connection does; with a proxy it can't
 tunnel through (not `http://`), it doesn't check rather than go around it.
 When it is newer, the version at the bottom right reads
 `v0.13.0 → v0.14.0`, the `?` help title names it, and `:config` says
-`newer release: v0.14.0 — brew upgrade k9s-rs`. The time of the last check
+`newer release: v0.14.0 — brew upgrade kpilot`. The time of the last check
 and its answer are kept in `update.toml` beside `state.toml`, so the notice
 shows at once on later starts. Any failure (offline, rate-limited, an odd
 answer) is silent, and nothing waits for it. `update_check = false` turns it
-off, as does setting `K9SRS_NO_UPDATE_CHECK`; it is also skipped when stdout
+off, as does setting `KPILOT_NO_UPDATE_CHECK`; it is also skipped when stdout
 is not a terminal.
 
 A context's `alias` is the short name shown for it; without one, an EKS ARN,
@@ -762,7 +785,7 @@ then `⇄ <n>` goes and a long namespace loses its start too. The context pill, 
 namespace, `READONLY` and the connection symbol always show. The connection follows the watches,
 those of the nearest table below on a view without one (YAML, describe, logs,
 explain, `:ctx`, `:pf`): a version call that failed doesn't make it red once rows arrive, and it is
-retried until `k8s` shows. k9s-rs's own
+retried until `k8s` shows. kpilot's own
 version is in the `?` help title. The `:ctx` picker marks the
 current context with `●` (and in bold, with the cursor starting on it), and
 lists each context by its alias, the aliases in one column, then its
@@ -770,7 +793,7 @@ namespace, its cluster and,
 dim, the full name when the alias doesn't already say it (an EKS ARN loses its
 start first on a narrow terminal), so you see what you are switching into
 before you switch. The terminal's title says the same:
-`k9s-rs: <alias>/<namespace>` (`all` for all namespaces); the old title is
+`kpilot: <alias>/<namespace>` (`all` for all namespaces); the old title is
 restored on exit, and while a shell or an editor has the terminal (the title
 it sets there doesn't outlive it).
 
@@ -784,10 +807,10 @@ at startup. One hidden by a custom resource found later is ignored too, but
 silently.
 
 The namespaces beside the breadcrumb, and the one you were last in, are remembered
-per context in `$XDG_STATE_HOME/k9s-rs/state.toml` (`~/.local/state/…`). The
+per context in `$XDG_STATE_HOME/kpilot/state.toml` (`~/.local/state/…`). The
 remembered namespace is used when neither `-n` nor the config names one. With
 neither `HOME` nor `XDG_STATE_HOME` set, nothing is remembered. Two copies of
-k9s-rs share the file: each save changes only its context's entry, under
+kpilot share the file: each save changes only its context's entry, under
 `state.toml.lock` (a lock older than a few seconds, or dated in the future, is
 taken over); a save that finds it held is skipped, with a log line. A file that
 can't be parsed is kept as `state.toml.bak` before it's replaced.
@@ -867,11 +890,11 @@ scripts/dev-cluster.sh down
 uv run --with pyte --with pillow scripts/tui_snap.py --out snaps \
   -s 'pods | wait:Running ; shot' \
   -s 'explain | wait:Running ; keys:/my-pod<enter> ; keys:X ; sleep:3 ; shot' \
-  -- k9s-rs --readonly -n my-namespace pods
+  -- kpilot --readonly -n my-namespace pods
 
 # Drive the TUI headless and print the screen (needs uv)
 uv run --with pyte scripts/tui_drive.py -s 'wait:k8s v1' -s screen -s 'keys:q' -s exit \
-  -- target/debug/k9s-rs --kubeconfig .dev/kubeconfig
+  -- target/debug/kpilot --kubeconfig .dev/kubeconfig
 ```
 
 The plan and milestone status are in [docs/PLAN.md](docs/PLAN.md). The head-to-head

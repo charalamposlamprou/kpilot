@@ -3,9 +3,9 @@ name: Publish Homebrew formula
 # Called by release.yml (dist) after the GitHub release exists. Commits the
 # generated formula to Formula/ in THIS repo with the built-in GITHUB_TOKEN,
 # so no personal token is needed. Users install with:
-#   brew tap charalamposlamprou/k9s-rs https://github.com/charalamposlamprou/k9s-rs
-#   brew trust charalamposlamprou/k9s-rs
-#   brew install k9s-rs
+#   brew tap charalamposlamprou/kpilot https://github.com/charalamposlamprou/kpilot
+#   brew trust charalamposlamprou/kpilot
+#   brew install kpilot
 on:
   workflow_call:
     inputs:
