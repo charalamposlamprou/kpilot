@@ -52,11 +52,19 @@ pub fn width_for(mode: SidebarMode, area_width: u16, compact: bool, fullscreen: 
     if area_width >= least { WIDTH } else { 0 }
 }
 
-/// Rows in the loaded table of `kind` (its plural name) in the view stack.
+/// Rows in the loaded, unfiltered table of `kind` (its plural name) for the
+/// app's current namespace scope, in the view stack.
 fn resource_count(app: &App, kind: &str) -> Option<usize> {
     app.views.iter().rev().find_map(|v| match v {
         View::Table(t)
-            if t.mode == TableMode::Resource && t.parent.is_none() && t.kind.plural == kind && t.model.loaded() =>
+            if t.mode == TableMode::Resource
+                && t.parent.is_none()
+                && t.kind.plural == kind
+                && t.label_filter.is_none()
+                && t.selector.is_none()
+                && t.field_selector.is_none()
+                && (!t.kind.namespaced || t.namespace == app.namespace)
+                && t.model.loaded() =>
         {
             Some(t.model.total())
         }

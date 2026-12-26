@@ -6357,3 +6357,24 @@ fn sidebar_160x40() {
     let mut app = sidebar_app();
     insta::assert_snapshot!(render_at(&mut app, 160, 40));
 }
+
+#[test]
+fn sidebar_counts_only_unfiltered_tables_of_the_current_namespace() {
+    let count_shown = |app: &mut App| {
+        let buf = buffer_at(app, theme::Palette::dark(), 160, 40);
+        (0..40)
+            .map(|y| buf_line(&buf, y).chars().take(30).collect::<String>())
+            .any(|l| l.contains("Pods") && l.contains("12"))
+    };
+    let mut app = sidebar_app();
+    assert!(count_shown(&mut app));
+    if let Some(View::Table(t)) = app.views.last_mut() {
+        t.label_filter = Some("app=web".into());
+    }
+    assert!(!count_shown(&mut app), "label-filtered");
+    if let Some(View::Table(t)) = app.views.last_mut() {
+        t.label_filter = None;
+        t.namespace = Some("other".into());
+    }
+    assert!(!count_shown(&mut app), "another namespace");
+}
