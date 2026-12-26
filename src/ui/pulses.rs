@@ -246,15 +246,17 @@ fn extras(kind: TileKind, t: &Tally, width: usize) -> Vec<Span<'static>> {
     spans
 }
 
-/// The lines a tile takes: its border, its title, its counts by health
+/// The lines a tile takes: its border (when `bordered`), its title, its counts by health
 /// and its breakdown, the ones there are.
-fn tile_lines(kind: TileKind, state: &TileState) -> u16 {
-    match state {
-        TileState::Ready(t) if t.total > 0 => {
-            1 + u16::from(!counts(t).is_empty()) + u16::from(!extras(kind, t, usize::MAX).is_empty()) + 2
+fn tile_lines(kind: TileKind, state: &TileState, bordered: bool) -> u16 {
+    let border = if bordered { 2 } else { 0 };
+    border
+        + match state {
+            TileState::Ready(t) if t.total > 0 => {
+                1 + u16::from(!counts(t).is_empty()) + u16::from(!extras(kind, t, usize::MAX).is_empty())
+            }
+            _ => 1,
         }
-        _ => 1 + 2,
-    }
 }
 
 /// One tile in `area`, border included: the border (the accent when it is
@@ -325,6 +327,41 @@ fn put_title(
     }
     left.push(total);
     put(buf, inner.x, inner.y, inner.width, left);
+}
+
+/// One borderless tile at `area` (when the screen is too short for borders): its title with the total and a bar, its counts by
+/// health, its breakdown (as many of these lines as `area` has).
+fn tile_plain(buf: &mut Buffer, area: Rect, pulse: &PulseTile, state: &TileState, now: i64) {
+    let (kind, health) = (pulse.kind, &pulse.feed.health);
+    let w = area.width as usize;
+    let mut title = vec![Span::styled(pulse.title(), theme::header()), Span::raw(" ")];
+    match state {
+        TileState::Loading => title.push(Span::styled("…", theme::label())),
+        TileState::Forbidden => title.push(Span::styled("no access", theme::label())),
+        TileState::Ready(t) if t.total == 0 => title.push(Span::styled("0", theme::label())),
+        TileState::Ready(t) => title.push(Span::styled(t.total.to_string(), theme::value())),
+    }
+    // The tables' stale marker: the rows stay, the watch retries.
+    if let WatchHealth::Reconnecting { since, .. } = health {
+        let mut b = AgeBuf::default();
+        title.push(Span::styled(format!(" ⟳ {}", age::format(*since, now, &mut b)), theme::warn()));
+    }
+    let TileState::Ready(t) = state else {
+        put(buf, area.x, area.y, area.width, title);
+        return;
+    };
+    let used: usize = title.iter().map(|s| s.content.width()).sum();
+    if t.total > 0 && used + 4 <= w {
+        title.push(Span::raw(" "));
+        title.extend(bar(t, w - used - 1));
+    }
+    put(buf, area.x, area.y, area.width, title);
+    if area.height > 1 {
+        put(buf, area.x, area.y + 1, area.width, counts(t));
+    }
+    if area.height > 2 {
+        put(buf, area.x, area.y + 2, area.width, extras(kind, t, area.width as usize));
+    }
 }
 
 /// The warnings' header: `Warnings (last hour)` and how many, or why none.
@@ -517,10 +554,19 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut PulsesView, now: i64, metri
     y += 1;
     // Each row of tiles as tall as its tallest tile; a blank line between
     // rows when there is room for it and the start of the warnings.
-    let heights: Vec<u16> = states
-        .chunks(per_row as usize)
-        .map(|row| row.iter().map(|(k, s)| tile_lines(*k, s)).max().unwrap_or(1))
-        .collect();
+    let heights_for = |bordered: bool| -> Vec<u16> {
+        states
+            .chunks(per_row as usize)
+            .map(|row| row.iter().map(|(k, s)| tile_lines(*k, s, bordered)).max().unwrap_or(1))
+            .collect()
+    };
+    // Borders only while the warnings still fit under the tiles: their
+    // header and three rows (or all of them, if fewer). With none, the
+    // tiles have only to fit themselves.
+    let bordered_h: u16 = heights_for(true).iter().sum();
+    let need = if list.is_empty() { 0 } else { 1 + list.len().min(3) as u16 + 1 };
+    let bordered = y + bordered_h + need <= bottom;
+    let heights = heights_for(bordered);
     let tiles_h: u16 = heights.iter().sum();
     let full = tiles_h + (tile_rows - 1) + 1 + 1 + 2;
     let row_gap = u16::from(y + full <= bottom);
@@ -539,6 +585,16 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut PulsesView, now: i64, metri
         let x = inner.x + col * (tile_w + GAP);
         let rect = Rect { x, y: ty, width: tile_w, height: heights[row].min(bottom - ty) };
         let focused = view.focus == PulseFocus::Tile(i);
+        if !bordered {
+            tile_plain(buf, rect, t, state, now);
+            if focused {
+                buf.set_style(rect, theme::cursor_tint(Style::new()));
+                for dy in 0..rect.height {
+                    buf.set_string(x - 1, ty + dy, "▌", theme::cursor_bar());
+                }
+            }
+            continue;
+        }
         tile(buf, rect, t, state, now, focused);
         if focused {
             // The tint stays inside the border; the border is the signal.

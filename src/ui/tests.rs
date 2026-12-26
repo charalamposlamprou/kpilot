@@ -6043,6 +6043,24 @@ mod pulses {
     }
 
     #[test]
+    fn at_80_by_24_the_tiles_lose_their_borders_to_keep_the_warnings() {
+        let mut app = mixed();
+        let buf = buffer(&mut app, 80, 24);
+        let screen = screen_text(&buf);
+        assert!(screen.contains("Warnings (last hour)") && screen.contains("▲ BackOff"), "{screen}");
+        assert!(screen.contains("Rollouts"), "the last tile row is drawn: {screen}");
+        assert!(!screen.contains("╭──"), "no tile borders: {screen}");
+        // The focused tile has the bar left of it, as before the borders.
+        let (x, y) = find(&buf, "Nodes");
+        assert_eq!(buf[(x - 1, y)].symbol(), "▌", "{screen}");
+        // Every warning can be reached and is drawn.
+        keys(&mut app, "G");
+        let buf = buffer(&mut app, 80, 24);
+        let (x, y) = find(&buf, "NodeNotReady");
+        assert_eq!(buf[(x - 3, y)].symbol(), "▌", "{}", screen_text(&buf));
+    }
+
+    #[test]
     fn pulses_tiles_still_wrap_at_80_columns() {
         let mut app = mixed();
         let buf = buffer(&mut app, 80, 40);
@@ -6081,7 +6099,7 @@ mod pulses {
     #[test]
     fn a_narrow_screen_wraps_the_tiles_and_cuts_the_warnings() {
         let mut app = mixed();
-        let screen = render_at(&mut app, 80, 40);
+        let screen = render_at(&mut app, 80, 24);
         assert!(screen.contains("BackOff ×12"), "{screen}");
         assert!(screen.lines().any(|l| l.contains("Back-off") && l.contains('…')), "{screen}");
         assert_eq!(view(&mut app).per_row, 3, "three tiles a row at 80 wide");
@@ -6207,7 +6225,7 @@ mod pulses {
                 ("FailedScheduling", "pod/local-path-provisioner-7dc846544d-x9q2r", "local-path-storage", msg, 1, 60),
             ],
         );
-        let screen = render_at(&mut app, 80, 40);
+        let screen = render_at(&mut app, 80, 24);
         for end in ["sz5zb", "wbz4b", "x9q2r"] {
             assert!(screen.contains(end), "{end}: {screen}");
         }
@@ -6215,7 +6233,7 @@ mod pulses {
         assert!(screen.contains("0/1 nodes are available"), "{screen}");
         // Wide characters are cut by width, never past it.
         events(&mut app, &[("Failed", "pod/日本語日本語日本語日本語日本語-abc", "apps", msg, 1, 60)]);
-        let screen = render_at(&mut app, 80, 40);
+        let screen = render_at(&mut app, 80, 24);
         assert!(screen.contains("…") && screen.contains("-abc"), "{screen}");
         events(
             &mut app,
