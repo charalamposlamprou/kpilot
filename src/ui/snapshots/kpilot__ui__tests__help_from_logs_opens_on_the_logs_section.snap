@@ -1,6 +1,5 @@
 ---
 source: src/ui/tests.rs
-assertion_line: 1811
 expression: screen
 ---
 " dev   shop  ╭ keys · kpilot 10.10.10 (/ search, ] [ sections, j k scroll, esc to close) ─────────────────╮       ● live"
@@ -42,4 +41,4 @@ expression: screen
 "╰────────────│ Logs                                                                                       │────────────╯"
 " pods(shop) ›│                /  filter the lines                                                         │             "
 "             │                !  only warnings and errors (with / too)                                    │             "
-"             ╰────────────────────────────────────────────────────────────────────────────────────────────╯    v10.10.10"
+"             ╰────────────────────────────────────────────────────────────────────────────────────────────╯lot v10.10.10"

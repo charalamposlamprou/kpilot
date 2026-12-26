@@ -12,5 +12,5 @@ expression: screen
 "│                                                                    │"
 "╰────────────────────────────────────────────────────────────────────╯"
 " pods(shop) › explain pod/dex-0 · 1 finding                           "
-" <enter> prev logs  <esc> back │ <l> logs   │ <?> all keys            "
-" <:> command                   │ <E> events │ <q> quit       v10.10.10"
+"  enter  prev logs   esc  back │  l  logs   │  ?  all keys            "
+"  :  command                   │  E  events │  q  quit                "

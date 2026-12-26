@@ -14,5 +14,5 @@ expression: screen
 "│i 08:00:12  FailedScheduling (see above)                                      │"
 "╰──────────────────────────────────────────────────────────────────────────────╯"
 " pods(shop) › explain pod/too-big · 1 finding                                   "
-" <enter> describe  <esc> back │ <l> logs   │ <?> all keys                       "
-" <:> command                  │ <E> events │ <q> quit                  v10.10.10"
+"  enter  describe   esc  back │  l  logs   │  ?  all keys                       "
+"  :  command                  │  E  events │  q  quit           kpilot v10.10.10"

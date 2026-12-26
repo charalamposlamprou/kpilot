@@ -40,5 +40,5 @@ expression: screen
 "│                                                                                                                      │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " pods(shop)                                                                                                             "
-" <enter> run  <tab> complete  <↑↓> suggestions  <esc> cancel                                                            "
-"                                                                                                               v10.10.10"
+"  enter  run   tab  complete   ↑↓  suggestions   esc  cancel                                                            "
+"                                                                                                        kpilot v10.10.10"

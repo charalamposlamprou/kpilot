@@ -14,5 +14,5 @@ expression: screen
 "│line 29                                                                                           │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " pods(shop) › logs shop/web-1                                                                       "
-" <:> command  </> filter  <0–5> window │ <f> follow      <w> wrap       │ <?> all keys              "
-" <esc> back   <!> warn+   <G> newest   │ <t> timestamps  <F> fullscreen │ <q> quit         v10.10.10"
+"  :  command   /  filter │  f  follow       w  wrap         J  json │  ?  all keys                  "
+"  esc  back    !  warn+  │  t  timestamps   F  fullscreen           │  q  quit      kpilot v10.10.10"

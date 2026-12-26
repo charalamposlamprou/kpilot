@@ -19,5 +19,5 @@ expression: screen
 "│                                                                    │"
 "╰────────────────────────────────────────────────────────────────────╯"
 " pods(shop) › explain pod/web-badimage · 1 finding                    "
-" <enter> describe  <esc> back │ <l> logs   │ <?> all keys             "
-" <:> command                  │ <E> events │ <q> quit        v10.10.10"
+"  enter  describe   esc  back │  l  logs     w  clip    │  ?  all keys"
+"  :  command                  │  E  events   r  refresh │  q  quit    "

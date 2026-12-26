@@ -30,5 +30,5 @@ expression: screen
 "│                                                                                                                      │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " pods(shop) › logs shop/web-1 · all containers                                                                          "
-" <:> command  </> filter  <0–5> window  <c> container │ <f> follow      <w> wrap       │ <?> all keys                   "
-" <esc> back   <!> warn+   <G> newest                  │ <t> timestamps  <F> fullscreen │ <q> quit              v10.10.10"
+"  :  command   /  filter   0–5  window   c  container │  f  follow       w  wrap       │  ?  all keys                   "
+"  esc  back    !  warn+    G  newest                  │  t  timestamps   F  fullscreen │  q  quit       kpilot v10.10.10"

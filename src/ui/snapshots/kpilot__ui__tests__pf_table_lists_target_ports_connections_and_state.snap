@@ -10,5 +10,5 @@ expression: screen
 "│                                                                                                  │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " pods(shop) › portforwards                                                                          "
-" <:> command  <esc> back  │ <^d> stop │ <?> all keys                                                "
-" </> filter   <^z> faults │           │ <q> quit                                           v10.10.10"
+"  :  command   esc  back  │  ^d  stop │  ?  all keys                                                "
+"  /  filter    ^z  faults │           │  q  quit                                    kpilot v10.10.10"

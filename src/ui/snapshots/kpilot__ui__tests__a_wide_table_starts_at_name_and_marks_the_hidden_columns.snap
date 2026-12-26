@@ -11,4 +11,4 @@ expression: out
 "│                                      │"
 "╰──────────────────────────────────────╯"
 " pods(shop)           <0> all  <1> shop "
-" <:> command  <?> help  <^z> faults  <q>"
+"  :  command   ?  help   ^z  faults   q "

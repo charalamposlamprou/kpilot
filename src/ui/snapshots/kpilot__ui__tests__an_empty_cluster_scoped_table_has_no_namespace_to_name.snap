@@ -10,5 +10,5 @@ expression: out
 "│                                                                                                  │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " nodes                                                                                              "
-" <enter> pods  </> filter  │ <E> events   <y> yaml  <c> copy │ <r> drain  │ <?> all keys            "
-" <:> command   <^z> faults │ <X> explain  <d> desc           │ <u> cordon │ <q> quit       v10.10.10"
+"  enter  pods   /  filter  │  E  events    y  yaml │  r  drain  │  ?  all keys                      "
+"  :  command    ^z  faults │  X  explain   d  desc │  u  cordon │  q  quit          kpilot v10.10.10"

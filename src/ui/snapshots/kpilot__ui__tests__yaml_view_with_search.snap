@@ -10,5 +10,5 @@ expression: render(&mut app)
 "│  nodeName: node-a                                                                                │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " pods(shop) › yaml shop/web-1                                                                       "
-" <:> command         </> search      │ <w> wrap       │ <e> edit │ <?> all keys                     "
-" <esc> clear search  <n/N> next/prev │ <F> fullscreen │          │ <q> quit                v10.10.10"
+"  :  command          /  search      │  w  wrap       │  e  edit │  ?  all keys                     "
+"  esc  clear search   n/N  next/prev │  F  fullscreen │          │  q  quit         kpilot v10.10.10"

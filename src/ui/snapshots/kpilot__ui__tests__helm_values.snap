@@ -20,5 +20,5 @@ expression: screen
 "│                                                                                                  │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " helm(all) › web › history › values: web rev 3 (user)                                               "
-" <:> command  </> search │ <w> wrap        <x> reveal   <a> computed │ <?> all keys                 "
-" <esc> back              │ <F> fullscreen  <r> re-read               │ <q> quit            v10.10.10"
+"  :  command   /  search │  w  wrap         x  reveal  │  ?  all keys                               "
+"  esc  back              │  F  fullscreen   r  re-read │  q  quit                   kpilot v10.10.10"

@@ -20,5 +20,5 @@ expression: screen
 "│metadata:                                                                                         │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " helm(all) › web › history › manifest: web rev 3                                                    "
-" <:> command  </> search │ <w> wrap        <x> reveal  │ <?> all keys                               "
-" <esc> back              │ <F> fullscreen  <r> re-read │ <q> quit                          v10.10.10"
+"  :  command   /  search │  w  wrap         x  reveal  │  ?  all keys                               "
+"  esc  back              │  F  fullscreen   r  re-read │  q  quit                   kpilot v10.10.10"

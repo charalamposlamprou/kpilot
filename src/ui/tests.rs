@@ -669,12 +669,12 @@ fn readonly_hides_write_keys() {
     let screen = render_at(&mut app, 160, 6);
     let hints = grid(&screen);
     assert!(
-        hints.contains("<y> yaml") && !hints.contains("delete") && !hints.contains("kill") && !hints.contains("edit"),
+        hints.contains(" y  yaml") && !hints.contains("delete") && !hints.contains("kill") && !hints.contains("edit"),
         "{hints}"
     );
     let mut app = app_rw();
     let hints = grid(&render_at(&mut app, 160, 6));
-    assert!(hints.contains("<^d> delete") && hints.contains("<^k> kill") && hints.contains("<s> shell"), "{hints}");
+    assert!(hints.contains(" ^d  delete") && hints.contains(" ^k  kill") && hints.contains(" s  shell"), "{hints}");
 }
 
 fn app_rw() -> App {
@@ -691,7 +691,7 @@ fn every_view_offers_help() {
             app.update(AppEvent::Input(Event::Key(KeyEvent::new(code, KeyModifiers::NONE))));
         }
         let hints = grid(&render_at(&mut app, 100, 6));
-        assert!(hints.contains("<?> all keys"), "after {k:?}: {hints}");
+        assert!(hints.contains(" ?  all keys"), "after {k:?}: {hints}");
     }
 }
 
@@ -1024,7 +1024,7 @@ fn explain_view_of_a_recently_restarted_pod_counts_it_and_enter_opens_previous_l
     let mut app = explain_app_of("dex-0", "Pod/dex-0 is Running (1/1 ready)", vec![restart]);
     let screen = render_at(&mut app, 70, 12);
     assert!(screen.contains("explain pod/dex-0 · 1 finding"), "{screen}");
-    assert!(screen.contains("<enter> prev logs"), "{screen}");
+    assert!(screen.contains(" enter  prev logs"), "{screen}");
     insta::assert_snapshot!(screen);
 }
 
@@ -1049,7 +1049,7 @@ fn explain_view_of_an_older_restart_is_info_without_a_finding_count() {
     let mut app = explain_app_of("dex-0", "Pod/dex-0 is Running (1/1 ready)", vec![restart]);
     let screen = render_at(&mut app, 70, 12);
     assert!(screen.contains("explain pod/dex-0 · no findings"), "{screen}");
-    assert!(screen.contains("<enter> prev logs") && !screen.contains("No problems found"), "{screen}");
+    assert!(screen.contains(" enter  prev logs") && !screen.contains("No problems found"), "{screen}");
     insta::assert_snapshot!(screen);
 }
 
@@ -1211,29 +1211,29 @@ fn explain_view_scrolls_to_keep_the_selection_visible() {
 fn explain_hints_and_help() {
     let mut app = explain_app(findings());
     let hints = grid(&render_at(&mut app, 120, 8));
-    for want in ["<enter> describe", "<l> logs", "<E> events", "<r> refresh", "<w> clip", "<esc> back"] {
+    for want in [" enter  describe", " l  logs", " E  events", " r  refresh", " w  clip", " esc  back"] {
         assert!(hints.contains(want), "{want} in {hints}");
     }
     keys(&mut app, "w");
     let hints = grid(&render_at(&mut app, 120, 8));
-    assert!(hints.contains("<w> wrap"), "{hints}");
+    assert!(hints.contains(" w  wrap"), "{hints}");
     keys(&mut app, "?");
     let screen = render_at(&mut app, 120, 30);
     assert!(screen.contains("refresh the report") && screen.contains("events behind a finding"), "{screen}");
     let mut app = app_rw();
     pods(&mut app, &[("shop", "web-1", 45)]);
     let hints = grid(&render_at(&mut app, 200, 6));
-    assert!(hints.contains("<d> desc") && hints.contains("<X> explain"), "{hints}");
+    assert!(hints.contains(" d  desc") && hints.contains(" X  explain"), "{hints}");
 }
 
 #[test]
 fn explain_enter_hint_says_events_on_a_recent_evidence_row() {
     let mut app = explain_app_of("web-badimage", "Pod/web-badimage is ImagePullBackOff", badimage_findings());
     let hints = grid(&render_at(&mut app, 120, 8));
-    assert!(hints.contains("<enter> describe"), "{hints}");
+    assert!(hints.contains(" enter  describe"), "{hints}");
     keys(&mut app, "j");
     let hints = grid(&render_at(&mut app, 120, 8));
-    assert!(hints.contains("<enter> events") && !hints.contains("<enter> describe"), "{hints}");
+    assert!(hints.contains(" enter  events") && !hints.contains(" enter  describe"), "{hints}");
     keys(&mut app, "?");
     let screen = render_at(&mut app, 120, 30);
     assert!(screen.contains("a restart: its previous logs; a recent-evidence row"), "{screen}");
@@ -1270,7 +1270,7 @@ fn fit_hints_drops_lowest_priority_latest_first_and_keeps_order() {
 fn esc_survives_an_80_column_hint_bar_in_explain_logs_and_text_views() {
     let mut explain = explain_app(findings());
     let screen = render_at(&mut explain, 80, 14);
-    assert!(screen.contains("<esc> back"), "explain: {screen}");
+    assert!(screen.contains(" esc  back"), "explain: {screen}");
 
     let mut logs = app("shop", false);
     pods(&mut logs, &[("shop", "web-1", 45)]);
@@ -1279,11 +1279,11 @@ fn esc_survives_an_80_column_hint_bar_in_explain_logs_and_text_views() {
     logs.update(AppEvent::LogLines { view, lines: vec!["a line".into()] });
     keys(&mut logs, "/li\n");
     let screen = render_at(&mut logs, 80, 10);
-    assert!(screen.contains("<esc> clear filter"), "logs: {screen}");
+    assert!(screen.contains(" esc  clear filter"), "logs: {screen}");
 
     let mut text = app_with_yaml_search();
     let screen = render_at(&mut text, 80, 10);
-    assert!(screen.contains("<esc> clear search"), "text: {screen}");
+    assert!(screen.contains(" esc  clear search"), "text: {screen}");
 }
 
 fn app_with_yaml_search() -> App {
@@ -1325,7 +1325,7 @@ fn containers_table_hints_offer_events() {
     press(&mut app, KeyCode::Enter);
     let hints = key_grid(&app).line();
     assert!(hints.iter().any(|h| h.key == "E" && h.what == "events"), "{hints:?}");
-    assert!(render_at(&mut app, 160, 10).contains("<E> events"));
+    assert!(render_at(&mut app, 160, 10).contains(" E  events"));
 }
 
 #[test]
@@ -1337,11 +1337,11 @@ fn label_and_fuzzy_filters_show_in_the_title() {
     keys(&mut app, "/-f w2\n");
     let screen = render(&mut app);
     assert!(screen.contains("<-l app=web> </-f w2>"), "{screen}");
-    assert!(screen.contains("<esc> clear filter"), "{screen}");
+    assert!(screen.contains(" esc  clear filter"), "{screen}");
     insta::assert_snapshot!(screen);
     app.update(AppEvent::Input(Event::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE))));
     let screen = render(&mut app);
-    assert!(screen.contains("<esc> clear labels") && !screen.contains("</-f"), "{screen}");
+    assert!(screen.contains(" esc  clear labels") && !screen.contains("</-f"), "{screen}");
 }
 
 #[test]
@@ -1352,7 +1352,7 @@ fn table_hints_offer_owner_and_copy() {
     assert!(hints.iter().any(|h| h.key == "J" && h.what == "owner" && h.priority == LOW), "{hints:?}");
     assert!(hints.iter().any(|h| h.key == "c" && h.what == "copy" && h.priority == LOW), "{hints:?}");
     let screen = render_at(&mut app, 200, 8);
-    assert!(grid(&screen).contains("<J> owner"), "{screen}");
+    assert!(grid(&screen).contains(" J  owner"), "{screen}");
     insta::assert_snapshot!(grid(&screen));
     keys(&mut app, "?");
     let help = render_at(&mut app, 120, 30);
@@ -1377,10 +1377,10 @@ fn cronjobs_offer_trigger_and_deployments_rollback_unless_read_only() {
         let mut app = app("shop", readonly);
         keys(&mut app, ":cj\n");
         let hints = grid(&render_at(&mut app, 200, 6));
-        assert_eq!(hints.contains("<t> trigger"), shown, "{hints}");
+        assert_eq!(hints.contains(" t  trigger"), shown, "{hints}");
         keys(&mut app, ":deploy\n");
         let hints = grid(&render_at(&mut app, 200, 6));
-        assert_eq!(hints.contains("<^l> rollback"), shown, "{hints}");
+        assert_eq!(hints.contains(" ^l  rollback"), shown, "{hints}");
     }
 }
 
@@ -1390,7 +1390,7 @@ fn nodes_offer_cordon_and_drain_unless_read_only() {
         let mut app = app("shop", readonly);
         keys(&mut app, ":no\n");
         let hints = grid(&render_at(&mut app, 200, 6));
-        assert_eq!(hints.contains("<u> cordon") && hints.contains("<r> drain"), shown, "{hints}");
+        assert_eq!(hints.contains(" u  cordon") && hints.contains(" r  drain"), shown, "{hints}");
     }
 }
 
@@ -1541,7 +1541,7 @@ fn pf_table_lists_target_ports_connections_and_state() {
     app.update(AppEvent::Forwards(vec![forward(1, "pod shop/web-1", 8080, 80, 2), failing]));
     keys(&mut app, ":pf\n");
     let screen = render(&mut app);
-    assert!(screen.contains("<^d> stop") && screen.contains("<esc> back"), "{screen}");
+    assert!(screen.contains(" ^d  stop") && screen.contains(" esc  back"), "{screen}");
     insta::assert_snapshot!(screen);
     keys(&mut app, "?");
     let help = render_at(&mut app, 120, 30);
@@ -1563,10 +1563,10 @@ fn pod_and_service_tables_offer_port_forward_even_read_only() {
         let mut app = app("shop", readonly);
         pods(&mut app, &[("shop", "web-1", 45)]);
         let hints = grid(&render_at(&mut app, 240, 6));
-        assert!(hints.contains("<F> forward") && hints.contains("<^z> faults"), "{hints}");
+        assert!(hints.contains(" F  forward") && hints.contains(" ^z  faults"), "{hints}");
         keys(&mut app, ":svc\n");
         let hints = grid(&render_at(&mut app, 240, 6));
-        assert!(hints.contains("<F> forward"), "{hints}");
+        assert!(hints.contains(" F  forward"), "{hints}");
         keys(&mut app, ":deploy\n");
         let hints = grid(&render_at(&mut app, 240, 6));
         assert!(!hints.contains("<F>"), "{hints}");
@@ -1611,7 +1611,7 @@ fn a_read_only_context_flags_the_header_and_drops_write_keys_until_left() {
     switch(&mut app, "kind-dev", false);
     let screen = render_at(&mut app, 160, 6);
     assert!(!screen.contains("READONLY"), "{screen}");
-    assert!(screen.lines().last().unwrap().contains("<^d> delete"), "{screen}");
+    assert!(screen.lines().last().unwrap().contains(" ^d  delete"), "{screen}");
 }
 
 #[test]
@@ -1740,7 +1740,7 @@ fn compact_mode_hides_the_header_and_hints() {
     app.update(AppEvent::Input(Event::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL))));
     app.flash_info("copied web-1");
     let screen = render(&mut app);
-    assert!(!screen.contains(" dev ") && !screen.contains("<q> quit"), "{screen}");
+    assert!(!screen.contains(" dev ") && !screen.contains(" q  quit"), "{screen}");
     assert!(screen.contains("pods(shop)") && screen.contains("✓ copied web-1"), "{screen}");
     insta::assert_snapshot!(screen);
 }
@@ -1754,7 +1754,7 @@ fn fullscreen_yaml_is_the_document_alone() {
     let yaml = "apiVersion: v1\nkind: Pod\nmetadata:\n  name: web-1\n  namespace: shop\nspec:\n  nodeName: node-a\n";
     app.update(AppEvent::Text { view, text: Ok(yaml.into()) });
     let normal = render(&mut app);
-    assert!(normal.contains("<F> fullscreen"), "{normal}");
+    assert!(normal.contains(" F  fullscreen"), "{normal}");
     keys(&mut app, "F");
     let screen = render(&mut app);
     assert!(!screen.contains(" dev ") && !screen.contains("<esc>") && !screen.contains(" › "), "{screen}");
@@ -1878,9 +1878,9 @@ fn the_events_table_hints_fullscreen_at_the_lowest_priority() {
     pod_with_uid(&mut app);
     keys(&mut app, "E");
     let hints = grid(&render_at(&mut app, 240, 6));
-    assert!(hints.contains("<F> fullscreen") && hints.contains("<^z> faults"), "{hints}");
+    assert!(hints.contains(" F  fullscreen") && hints.contains(" ^z  faults"), "{hints}");
     let narrow = grid(&render_at(&mut app, 60, 6));
-    assert!(!narrow.contains("<F> fullscreen") && narrow.contains("<?> all keys"), "{narrow}");
+    assert!(!narrow.contains(" F  fullscreen") && narrow.contains(" ?  all keys"), "{narrow}");
 }
 
 #[test]
@@ -1911,13 +1911,13 @@ fn the_hundred_column_table_bars_keep_faults() {
         let mut app = app("shop", false);
         pods(&mut app, &[("shop", "web-1", 45)]);
         let hints = grid(&render_at(&mut app, 100, 6));
-        assert!(hints.contains("<^z> faults"), "read-write pods: {hints}");
+        assert!(hints.contains(" ^z  faults"), "read-write pods: {hints}");
     }
     for cmd in [":ctx\n", ":pf\n"] {
         let mut app = app("shop", false);
         keys(&mut app, cmd);
         let hints = grid(&render_at(&mut app, 100, 6));
-        assert!(hints.contains("<^z> faults"), "{cmd}: {hints}");
+        assert!(hints.contains(" ^z  faults"), "{cmd}: {hints}");
     }
 }
 
@@ -2350,13 +2350,13 @@ fn optional_columns_hidden_to_fit_count_as_hidden_and_arrow_right_reaches_node()
     // `/` and enter outrank it: at 80 columns the grid has no room, and
     // the title's › says so…
     let bar = grid(&out);
-    assert!(bar.contains("</> filter") && bar.contains("<enter> open") && !bar.contains("<→>"), "{out}");
+    assert!(bar.contains(" /  filter") && bar.contains(" enter  open") && !bar.contains("<→>"), "{out}");
     insta::assert_snapshot!(out);
     // …while at 120 the grid has it, after `/` and `^z`.
     let wide = render_at(&mut app, 120, 24);
     assert!(title_line(&wide).contains('›'), "{wide}");
     let bar = grid(&wide);
-    assert!(bar.contains("</> filter   <→> more columns"), "{wide}");
+    assert!(bar.contains(" /  filter    →  more columns"), "{wide}");
     render_at(&mut app, 80, 24);
     let mut seen = false;
     for _ in 0..6 {
@@ -2501,7 +2501,7 @@ fn nodes_count_their_pods() {
     app.update(AppEvent::PodCounts { view: top_id(&app), counts });
     let out = render(&mut app);
     assert!(out.contains("PODS"), "{out}");
-    assert!(out.contains("<enter> pods"), "the hint says what enter does: {out}");
+    assert!(out.contains(" enter  pods"), "the hint says what enter does: {out}");
     insta::assert_snapshot!(out);
 }
 
@@ -2829,7 +2829,7 @@ fn a_newer_release_shows_beside_the_version() {
     let dark = theme::Palette::dark();
     let buf = buffer_at(&mut app, dark, 120, 24);
     let bottom_row = buf_line(&buf, 23);
-    assert!(bottom_row.ends_with("v10.10.10 → v10.11.0"), "{bottom_row}");
+    assert!(bottom_row.ends_with("kpilot v10.10.10 → v10.11.0"), "{bottom_row}");
     let (x, y) = find(&buf, "v10.11.0");
     assert_eq!(buf[(x, y)].fg, dark.accent, "the new version in the accent");
     let (x, y) = find(&buf, "v10.10.10 ");
@@ -2846,17 +2846,17 @@ fn a_newer_release_gives_way_like_the_version() {
     for w in 60..=160u16 {
         let g = grid(&render_at(&mut app, w, 24));
         // It shows whole or not at all, and only where the version alone would.
-        assert_eq!(g.contains("v10.10.10"), g.contains("v10.10.10 → v10.11.0"), "{w}: {g}");
+        assert_eq!(g.contains("v10.10.10"), g.contains("kpilot v10.10.10 → v10.11.0"), "{w}: {g}");
         if g.contains("v10.10.10") {
             assert!(plain.iter().any(|&(pw, shown)| pw == w && shown), "{w}: {g}");
         }
     }
-    assert!(grid(&render_at(&mut app, 160, 24)).contains("v10.10.10 → v10.11.0"));
+    assert!(grid(&render_at(&mut app, 160, 24)).contains("kpilot v10.10.10 → v10.11.0"));
     keys(&mut app, "/web\n");
     for w in [80u16, 90, 100] {
         let g = grid(&render_at(&mut app, w, 24));
-        assert!(g.contains("</> filter") && g.contains("<esc> clear filter"), "{w}: {g}");
-        assert_eq!(g.contains("<^z> faults"), w >= 91, "{w}: as with the version alone\n{g}");
+        assert!(g.contains(" /  filter") && g.contains(" esc  clear filter"), "{w}: {g}");
+        assert_eq!(g.contains(" ^z  faults"), w >= 91, "{w}: as with the version alone\n{g}");
     }
     let version = version_line(&app);
     for w in [80usize, 100, 120] {
@@ -2875,7 +2875,7 @@ fn an_overlay_keeps_the_newer_release() {
     app.newer_release = Some("v10.11.0".into());
     app.update(AppEvent::Input(Event::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL))));
     let screen = render_at(&mut app, 120, 24);
-    assert_eq!(bottom(&screen, 1).trim(), "v10.10.10 → v10.11.0", "{screen}");
+    assert_eq!(bottom(&screen, 1).trim(), "kpilot v10.10.10 → v10.11.0", "{screen}");
     press(&mut app, KeyCode::Esc);
     keys(&mut app, "?");
     let screen = render_at(&mut app, 120, 40);
@@ -3275,7 +3275,7 @@ fn the_config_view_offers_e_even_when_read_only() {
     app.config_path = Some("/x/config.toml".into());
     keys(&mut app, ":config\n");
     let hints = grid(&render_at(&mut app, 160, 24));
-    assert!(hints.contains("<e> edit"), "{hints}");
+    assert!(hints.contains(" e  edit"), "{hints}");
     let help = crate::ui::help::flat(&app);
     assert!(help.iter().any(|(k, what)| *k == "e" && what.contains("config file")), "{help:?}");
 }
@@ -3323,11 +3323,11 @@ fn the_grid_for_a_pods_table_at_120_and_80_columns() {
         let screen = render_at(&mut app, w, 24);
         let g = grid(&screen);
         let (top, bottom) = g.split_once('\n').unwrap();
-        assert!(top.contains("<?> all keys") && bottom.contains("<q> quit"), "{w}: {g}");
-        assert!(top.contains("<enter> open") && bottom.contains("<:> command"), "move keeps its first column: {g}");
-        assert!(top.contains("<e> edit") && bottom.contains("<^d> delete"), "change keeps its first column: {g}");
+        assert!(top.contains(" ?  all keys") && bottom.contains(" q  quit"), "{w}: {g}");
+        assert!(top.contains(" enter  open") && bottom.contains(" :  command"), "move keeps its first column: {g}");
+        assert!(top.contains(" e  edit") && bottom.contains(" ^d  delete"), "change keeps its first column: {g}");
         assert_eq!(top.matches('│').count(), 3, "four groups: {g}");
-        assert!(top.contains("</> filter") && bottom.contains("<^z> faults"), "they outrank the version: {g}");
+        assert!(top.contains(" /  filter") && bottom.contains(" ^z  faults"), "they outrank the version: {g}");
         // At 80 the version gives way to them.
         assert_eq!(bottom.trim_end().ends_with("v10.10.10"), w > 80, "{w}: {g}");
         assert!(top.width() <= w as usize && bottom.width() <= w as usize);
@@ -3347,11 +3347,11 @@ fn a_restarted_pod_puts_explain_and_prev_logs_in_the_look_slot_and_nothing_else_
         let bad_bottom = buf_line(&bad, 23);
         // The look group starts after the first `│`.
         let look = ok_top.chars().position(|c| c == '│').expect("groups") + 2;
-        let slot = "<p> prev logs".width();
+        let slot = " p  prev logs".width();
         let cell = |line: &str| -> String { line.chars().skip(look).take(slot).collect() };
-        assert!(cell(&bad_top).starts_with("<X> explain"), "{w}: {bad_top}");
-        assert!(cell(&buf_line(&bad, 23)).starts_with("<p> prev logs"), "{w}: {bad_bottom}");
-        assert!(!cell(&ok_top).starts_with("<X> explain"), "{w}: {ok_top}");
+        assert!(cell(&bad_top).starts_with(" X  explain"), "{w}: {bad_top}");
+        assert!(cell(&buf_line(&bad, 23)).starts_with(" p  prev logs"), "{w}: {bad_bottom}");
+        assert!(!cell(&ok_top).starts_with(" X  explain"), "{w}: {ok_top}");
         for y in [22, 23] {
             for x in 0..w {
                 if (look..look + slot).contains(&(x as usize)) {
@@ -3400,8 +3400,8 @@ fn slot_lines(app: &mut App) -> (String, String) {
 fn prev_logs_shows_for_a_pod_with_restarts_even_when_running() {
     let mut app = one_pod("Running", Health::Ok, 3);
     let (top, bottom) = slot_lines(&mut app);
-    assert!(top.contains("<X> explain") && bottom.contains("<p> prev logs"), "{top}\n{bottom}");
-    assert!(!top.contains("<E> events"), "{top}");
+    assert!(top.contains(" X  explain") && bottom.contains(" p  prev logs"), "{top}\n{bottom}");
+    assert!(!top.contains(" E  events"), "{top}");
 }
 
 #[test]
@@ -3409,21 +3409,21 @@ fn prev_logs_is_absent_for_a_pod_without_restarts() {
     let mut app = one_pod("Running", Health::Ok, 0);
     let (top, bottom) = slot_lines(&mut app);
     assert!(
-        !bottom.contains("prev logs") && top.contains("<E> events") && bottom.contains("<X> explain"),
+        !bottom.contains("prev logs") && top.contains(" E  events") && bottom.contains(" X  explain"),
         "{top}\n{bottom}"
     );
     // Failing, but never restarted: explain stays, there is nothing previous.
     let mut app = one_pod("ImagePullBackOff", Health::Error, 0);
     let (top, bottom) = slot_lines(&mut app);
     assert!(!format!("{top}{bottom}").contains("prev logs"), "{top}\n{bottom}");
-    assert!(format!("{top}{bottom}").contains("<X> explain"), "{top}\n{bottom}");
+    assert!(format!("{top}{bottom}").contains(" X  explain"), "{top}\n{bottom}");
 }
 
 #[test]
 fn a_crash_looping_pod_shows_explain_and_prev_logs() {
     let mut app = one_pod("CrashLoopBackOff", Health::Error, 7);
     let (top, bottom) = slot_lines(&mut app);
-    assert!(top.contains("<X> explain") && bottom.contains("<p> prev logs"), "{top}\n{bottom}");
+    assert!(top.contains(" X  explain") && bottom.contains(" p  prev logs"), "{top}\n{bottom}");
 }
 
 #[test]
@@ -3460,7 +3460,7 @@ fn the_containers_view_follows_the_containers_own_restarts() {
             at: std::time::Instant::now(),
         });
         let (top, bottom) = slot_lines(&mut app);
-        assert_eq!(bottom.contains("<p> prev logs"), prev, "{restarts}: {top}\n{bottom}");
+        assert_eq!(bottom.contains(" p  prev logs"), prev, "{restarts}: {top}\n{bottom}");
     }
 }
 
@@ -3474,14 +3474,14 @@ fn nodes_lead_the_change_group_with_drain_and_cronjobs_with_trigger() {
     let mut app = app_rw();
     nodes(&mut app);
     let screen = render_at(&mut app, 120, 24);
-    assert!(first_change(&screen).starts_with("<r> drain"), "{screen}");
-    assert!(grid(&screen).lines().nth(1).unwrap().split('│').nth(2).unwrap().trim().starts_with("<u> cordon"));
+    assert!(first_change(&screen).starts_with("r  drain"), "{screen}");
+    assert!(grid(&screen).lines().nth(1).unwrap().split('│').nth(2).unwrap().trim().starts_with("u  cordon"));
     keys(&mut app, ":cj\n");
     let screen = render_at(&mut app, 120, 24);
-    assert!(first_change(&screen).starts_with("<t> trigger"), "{screen}");
+    assert!(first_change(&screen).starts_with("t  trigger"), "{screen}");
     keys(&mut app, ":deploy\n");
     let screen = render_at(&mut app, 120, 24);
-    assert!(first_change(&screen).starts_with("<^l> rollback"), "{screen}");
+    assert!(first_change(&screen).starts_with("^l  rollback"), "{screen}");
 }
 
 #[test]
@@ -3517,28 +3517,28 @@ fn read_only_shows_a_dim_read_only_and_no_red_keys() {
     for readonly in [true, false] {
         let mut pf = app("shop", readonly);
         keys(&mut pf, ":pf\n");
-        assert!(grid(&render_at(&mut pf, 120, 24)).contains("<^d> stop"));
+        assert!(grid(&render_at(&mut pf, 120, 24)).contains(" ^d  stop"));
         no_red(&mut pf, ":pf");
         let mut config = app("shop", readonly);
         config.config_path = Some("/x/config.toml".into());
         keys(&mut config, ":config\n");
-        assert!(grid(&render_at(&mut config, 120, 24)).contains("<e> edit"));
+        assert!(grid(&render_at(&mut config, 120, 24)).contains(" e  edit"));
         no_red(&mut config, ":config");
     }
     let mut secret = secret_yaml(true);
     let g = grid(&render_at(&mut secret, 120, 24));
-    assert!(g.contains("<x> reveal") && !g.contains("<e> edit") && !g.contains("read-only"), "{g}");
+    assert!(g.contains(" x  reveal") && !g.contains(" e  edit") && !g.contains("read-only"), "{g}");
     no_red(&mut secret, "a Secret's YAML");
     // Read-write, the keys that write are in the error colour, `x` isn't.
     let mut secret = secret_yaml(false);
     let buf = buffer_at(&mut secret, dark, 120, 24);
-    let (x, y) = find(&buf, "<e> edit");
+    let (x, y) = find(&buf, " e  edit");
     assert_eq!(buf[(x, y)].fg, dark.error);
-    let (x, y) = find(&buf, "<x> reveal");
+    let (x, y) = find(&buf, " x  reveal");
     assert_ne!(buf[(x, y)].fg, dark.error);
     let mut app = running_and_crashing();
     let buf = buffer_at(&mut app, dark, 120, 24);
-    let (x, y) = find(&buf, "<^d> delete");
+    let (x, y) = find(&buf, " ^d  delete");
     assert_eq!((buf[(x, y)].fg, buf[(x + 6, y)].fg), (dark.error, dark.error));
     let bar = buf_line(&buf, 22).chars().position(|c| c == '│').expect("a separator") as u16;
     assert_eq!(buf[(bar, 22)].fg, dark.border, "the separators are dim");
@@ -3554,17 +3554,17 @@ fn each_view_gets_its_grid() {
     let crate::app::Effect::Logs { view, .. } = effects[0] else { panic!("{effects:?}") };
     logs.update(AppEvent::LogLines { view, lines: vec!["a line".into()] });
     let g = grid(&render_at(&mut logs, 120, 12));
-    for want in ["<f> follow", "<t> timestamps", "<w> wrap", "<!> warn+", "<G> newest", "<esc> back"] {
+    for want in [" f  follow", " t  timestamps", " w  wrap", " !  warn+", " G  newest", " esc  back"] {
         assert!(g.contains(want), "logs: {want} in\n{g}");
     }
     insta::assert_snapshot!("grid_logs", g);
 
     let mut yaml = app_with_yaml_search();
     let g = grid(&render_at(&mut yaml, 120, 12));
-    assert!(g.contains("<n/N> next/prev") && g.contains("<w> wrap") && g.contains("<e> edit"), "{g}");
+    assert!(g.contains(" n/N  next/prev") && g.contains(" w  wrap") && g.contains(" e  edit"), "{g}");
     insta::assert_snapshot!("grid_yaml", g);
 
-    for (cmd, want) in [(":pf\n", "<^d> stop"), (":ctx\n", "<enter> switch")] {
+    for (cmd, want) in [(":pf\n", " ^d  stop"), (":ctx\n", " enter  switch")] {
         let mut app = app("shop", false);
         keys(&mut app, cmd);
         let g = grid(&render_at(&mut app, 120, 12));
@@ -3576,7 +3576,7 @@ fn each_view_gets_its_grid() {
     config.config_path = Some("/x/config.toml".into());
     keys(&mut config, ":config\n");
     let g = grid(&render_at(&mut config, 120, 12));
-    assert!(g.contains("<e> edit") && !g.contains("read-only"), "the file, not the cluster: {g}");
+    assert!(g.contains(" e  edit") && !g.contains("read-only"), "the file, not the cluster: {g}");
     insta::assert_snapshot!("grid_config", g);
 }
 
@@ -3586,14 +3586,14 @@ fn an_open_prompt_shows_its_hints_on_row_one_and_the_version_on_row_two() {
     keys(&mut app, ":de");
     let g = grid(&render_at(&mut app, 100, 12));
     let (top, bottom) = g.split_once('\n').unwrap();
-    assert!(top.contains("<enter> run") && top.contains("<esc> cancel"), "{g}");
-    assert_eq!(bottom.trim(), "v10.10.10", "{g}");
+    assert!(top.contains(" enter  run") && top.contains(" esc  cancel"), "{g}");
+    assert_eq!(bottom.trim(), "kpilot v10.10.10", "{g}");
     press(&mut app, KeyCode::Esc);
     keys(&mut app, "/we");
     let g = grid(&render_at(&mut app, 100, 12));
     let (top, bottom) = g.split_once('\n').unwrap();
-    assert!(top.contains("<enter> keep") && top.contains("<esc> clear"), "{g}");
-    assert_eq!(bottom.trim(), "v10.10.10", "{g}");
+    assert!(top.contains(" enter  keep") && top.contains(" esc  clear"), "{g}");
+    assert_eq!(bottom.trim(), "kpilot v10.10.10", "{g}");
 }
 
 #[test]
@@ -3601,12 +3601,12 @@ fn under_60_columns_the_grid_is_one_line() {
     let mut app = running_and_crashing();
     let narrow = render_at(&mut app, 59, 12);
     let last = bottom(&narrow, 1);
-    assert!(last.contains("<:> command") && last.contains("<q> quit"), "{narrow}");
+    assert!(last.contains(" :  command") && last.contains(" q  quit"), "{narrow}");
     assert!(bottom(&narrow, 2).lines().next().unwrap().contains("pods(shop)"), "the breadcrumb above it: {narrow}");
     let wide = render_at(&mut app, 60, 12);
     let g = grid(&wide);
     let (top, bottom) = g.split_once('\n').unwrap();
-    assert!(top.contains("<?> all keys") && bottom.contains("<q> quit"), "{wide}");
+    assert!(top.contains(" ?  all keys") && bottom.contains(" q  quit"), "{wide}");
     assert!(!top.contains("pods(shop)"), "{wide}");
 }
 
@@ -3619,9 +3619,9 @@ fn the_version_sits_at_the_bottom_right() {
         assert!(last.trim_end().ends_with("v10.10.10"), "{w}: {last}");
         assert!(last.width() - last.trim_end().width() <= 1, "flush right: {last:?}");
     }
-    // One line: at its right end when there's room.
+    // One line: the version waits for room (`kpilot v..` is wider), the keys never give way.
     let last = bottom(&render_at(&mut pods, 59, 12), 1);
-    assert!(last.trim_end().ends_with("v10.10.10") && last.contains("<q> quit"), "{last}");
+    assert!(last.contains(" q  quit") && !last.contains("v10.10.10"), "{last}");
 }
 
 #[test]
@@ -3630,7 +3630,7 @@ fn compact_mode_hides_both_rows_of_the_grid() {
     let before = render_at(&mut app, 120, 12);
     press_mod(&mut app, KeyCode::Char('e'), KeyModifiers::CONTROL);
     let screen = render_at(&mut app, 120, 12);
-    assert!(!screen.contains("<?>") && !screen.contains("v10.10.10") && !screen.contains("<enter> open"), "{screen}");
+    assert!(!screen.contains("<?>") && !screen.contains("v10.10.10") && !screen.contains(" enter  open"), "{screen}");
     assert!(screen.lines().last().unwrap().contains("pods(shop)"), "the breadcrumb is the last line: {screen}");
     press_mod(&mut app, KeyCode::Char('e'), KeyModifiers::CONTROL);
     assert_eq!(render_at(&mut app, 120, 12), before);
@@ -3803,13 +3803,13 @@ fn the_grid_fills_the_width_before_the_version() {
 fn the_version_never_pushes_out_filter_esc_or_faults() {
     let mut app = running_and_crashing();
     let g = grid(&render_at(&mut app, 80, 24));
-    assert!(g.contains("</> filter") && g.contains("<^z> faults") && !g.contains("v10"), "{g}");
+    assert!(g.contains(" /  filter") && g.contains(" ^z  faults") && !g.contains("v10"), "{g}");
     keys(&mut app, "/web\n");
     for w in [80u16, 90, 100] {
         let g = grid(&render_at(&mut app, w, 24));
-        assert!(g.contains("</> filter") && g.contains("<esc> clear filter"), "{w}: {g}");
+        assert!(g.contains(" /  filter") && g.contains(" esc  clear filter"), "{w}: {g}");
         // `^z` beside them takes 13 cells more: from 91 columns, version or not.
-        assert_eq!(g.contains("<^z> faults"), w >= 91, "{w}: {g}");
+        assert_eq!(g.contains(" ^z  faults"), w >= 91, "{w}: {g}");
     }
 }
 
@@ -3818,28 +3818,28 @@ fn columns_give_way_by_their_rank_across_groups() {
     let mut app = running_and_crashing();
     for w in 60..=160u16 {
         let g = grid(&render_at(&mut app, w, 24));
-        if g.contains("<^k> kill") {
-            assert!(g.contains("<y> yaml") && g.contains("<d> desc"), "{w}: yaml before kill\n{g}");
+        if g.contains(" ^k  kill") {
+            assert!(g.contains(" y  yaml") && g.contains(" d  desc"), "{w}: yaml before kill\n{g}");
         }
-        if g.contains("<l> logs") {
-            assert!(g.contains("<y> yaml"), "{w}: yaml before logs\n{g}");
+        if g.contains(" l  logs") {
+            assert!(g.contains(" y  yaml"), "{w}: yaml before logs\n{g}");
         }
     }
     for cmd in [":cj\n", ":deploy\n", ":no\n", ":ds\n", ":rs\n", ":sts\n"] {
         keys(&mut app, cmd);
         // Kill is for pods alone.
-        assert!(!grid(&render_at(&mut app, 200, 24)).contains("<^k> kill"), "{cmd}");
+        assert!(!grid(&render_at(&mut app, 200, 24)).contains(" ^k  kill"), "{cmd}");
         for w in 60..=160u16 {
             let g = grid(&render_at(&mut app, w, 24));
             // A deployment's extras beyond its first column.
-            let extras = cmd == ":deploy\n" && g.contains("<r> restart");
-            if g.contains("<^k> kill") || extras {
-                assert!(g.contains("<^d> delete"), "{cmd} {w}: delete outlasts kill and the extras\n{g}");
+            let extras = cmd == ":deploy\n" && g.contains(" r  restart");
+            if g.contains(" ^k  kill") || extras {
+                assert!(g.contains(" ^d  delete"), "{cmd} {w}: delete outlasts kill and the extras\n{g}");
             }
-            if g.contains("<^d> delete") {
+            if g.contains(" ^d  delete") {
                 let (top, bottom) = g.split_once('\n').unwrap();
                 let at = |line: &str, s: &str| line.find(s).map(|i| line[..i].chars().count());
-                assert_eq!(at(top, "<e> edit"), at(bottom, "<^d> delete"), "{cmd} {w}: edit over delete\n{g}");
+                assert_eq!(at(top, " e  edit"), at(bottom, " ^d  delete"), "{cmd} {w}: edit over delete\n{g}");
             }
         }
     }
@@ -3852,11 +3852,11 @@ fn the_single_line_takes_over_whenever_the_grid_does_not_fit() {
     for w in [60u16, 61] {
         let screen = render_at(&mut app, w, 12);
         let last = bottom(&screen, 1);
-        assert!(last.contains("<?> help") && last.contains("<esc> clear search"), "{w}: {screen}");
+        assert!(last.contains(" ?  help") && last.contains(" esc  clear search"), "{w}: {screen}");
         assert!(bottom(&screen, 2).lines().next().unwrap().contains("pods(shop)"), "{w}: one line\n{screen}");
     }
     let g = grid(&render_at(&mut app, 62, 12));
-    assert!(g.contains("<?> all keys") && g.contains("<q> quit"), "{g}");
+    assert!(g.contains(" ?  all keys") && g.contains(" q  quit"), "{g}");
 }
 
 #[test]
@@ -3867,10 +3867,10 @@ fn an_overlay_hides_the_grid_but_the_version() {
     let dark = theme::Palette::dark();
     let buf = buffer_at(&mut app, dark, 120, 24);
     let bottom_row = buf_line(&buf, 23);
-    assert_eq!(bottom_row.trim(), "v10.10.10", "{bottom_row}");
+    assert_eq!(bottom_row.trim(), "kpilot v10.10.10", "{bottom_row}");
     for y in [22, 23] {
         let line = buf_line(&buf, y);
-        assert!(!line.contains("<e> edit") && !line.contains("<^d>"), "{line}");
+        assert!(!line.contains(" e  edit") && !line.contains("<^d>"), "{line}");
     }
     press(&mut app, KeyCode::Esc);
     assert!(app.overlay.is_none());
@@ -4085,9 +4085,13 @@ fn the_containers_table_shows_a_recent_restart_too() {
 
 /// The key grid of `command`'s table with one row `x`, at 160 columns.
 fn grid_of(command: &str) -> String {
+    grid_at(command, 160)
+}
+
+fn grid_at(command: &str, width: u16) -> String {
     let mut app = app("shop", false);
     open_with_cells(&mut app, command, &[("x", vec!["a"; 6])]);
-    grid(&render_at(&mut app, 160, 24))
+    grid(&render_at(&mut app, width, 24))
 }
 
 #[test]
@@ -4105,9 +4109,9 @@ fn events_namespaces_and_nodes_offer_no_kill_or_owner() {
 
 #[test]
 fn deployments_keep_owner_and_lose_kill_pods_keep_both() {
-    let d = grid_of(":deploy\n");
+    let d = grid_at(":deploy\n", 200);
     assert!(d.contains("owner") && !d.contains("kill"), "{d}");
-    let p = grid_of(":po\n");
+    let p = grid_at(":po\n", 200);
     assert!(p.contains("owner") && p.contains("kill"), "{p}");
 }
 
@@ -4380,7 +4384,7 @@ fn json_lines_are_pretty_printed_with_the_level_coloured() {
     let mut app =
         json_logs(&[JSON_ERR, r#"{"lvl":"warn","message":"slow","dur":1.5}"#, r#"{"severity":"info","msg":"ok"}"#]);
     let raw = render(&mut app);
-    assert!(raw.contains(r#""level":"error""#) && !raw.contains("json"), "off by default: {raw}");
+    assert!(raw.contains(r#""level":"error""#) && !raw.contains("ERROR"), "off by default: {raw}");
     keys(&mut app, "J");
     let screen = render(&mut app);
     assert!(screen.contains("ERROR boom user=a n=3"), "{screen}");
@@ -4456,7 +4460,7 @@ fn json_with_a_two_kilobyte_message_and_deep_nesting_draws() {
 fn the_grid_offers_j_json_in_logs() {
     let mut app = json_logs(&["a line"]);
     let g = grid(&render_at(&mut app, 120, 12));
-    assert!(g.contains("<J> json"), "{g}");
+    assert!(g.contains(" J  json"), "{g}");
 }
 
 fn set_usage(app: &mut App, usage: &[crate::cluster::Usage]) {
@@ -4644,7 +4648,7 @@ fn c_shows_one_container_and_says_which() {
     assert!(screen.contains("logs shop/web-1 · all containers follow"), "{screen}");
     assert!(screen.contains("│— install-otel exited (Completed, code 0) —"), "no prefix: {screen}");
     let g = grid(&screen);
-    assert!(g.contains("<c> container"), "{g}");
+    assert!(g.contains(" c  container"), "{g}");
 }
 
 #[test]
@@ -5565,7 +5569,7 @@ fn xray_key_grid_offers_its_keys_and_no_changes() {
     let mut app = rollout_xray();
     let screen = render_at(&mut app, 160, 30);
     let hints = grid(&screen);
-    for k in ["<space> fold", "<enter> open", "</> filter", "<^z> faults", "<X> explain", "<l> logs", "<r> refresh"] {
+    for k in [" space  fold", " enter  open", " /  filter", " ^z  faults", " X  explain", " l  logs", " r  refresh"] {
         assert!(hints.contains(k), "{k}: {hints}");
     }
     assert!(!hints.contains("edit") && !hints.contains("delete"), "{hints}");
@@ -5936,7 +5940,7 @@ mod pulses {
             let mut app = mixed();
             app.readonly = readonly;
             let hints = grid(&render_at(&mut app, 160, 30));
-            for k in ["<enter> open", "<:> command", "<esc> back", "<r> refresh", "<?> all keys"] {
+            for k in [" enter  open", " :  command", " esc  back", " r  refresh", " ?  all keys"] {
                 assert!(hints.contains(k), "{k}: {hints}");
             }
             assert!(hints.contains("move"), "{hints}");
@@ -6068,7 +6072,7 @@ fn b_browse_is_in_the_grid_and_help_of_pvcs_only() {
 fn ctrl_d_deletes_from_the_kubeconfig_in_the_picker_but_not_read_only() {
     let mut picker = pairs_picker();
     let screen = render_at(&mut picker, 160, 12);
-    assert!(screen.contains("<^d> delete"), "{screen}");
+    assert!(screen.contains(" ^d  delete"), "{screen}");
     let help = help_for(&picker);
     assert!(help.iter().any(|(k, w)| *k == "^d" && *w == "delete from the kubeconfig (asks; backs it up first)"));
     // An empty picker: nothing to delete.
@@ -6081,4 +6085,68 @@ fn ctrl_d_deletes_from_the_kubeconfig_in_the_picker_but_not_read_only() {
     ro.start();
     assert!(!render_at(&mut ro, 160, 12).contains("^d"));
     assert!(!help_for(&ro).iter().any(|(k, _)| *k == "^d"));
+}
+
+fn pods_app() -> App {
+    let mut app = app("shop", false);
+    pods(&mut app, &[("shop", "web-1", 45)]);
+    app
+}
+
+fn row_text(buf: &ratatui::buffer::Buffer, y: u16) -> String {
+    (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect()
+}
+
+#[test]
+fn key_chips_carry_the_key_on_the_chip_background() {
+    theme::with(theme::Palette::dark(), || {
+        let mut app = pods_app();
+        let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let buf = term.backend().buffer();
+        let (y, x) = (28..30)
+            .find_map(|y| {
+                let row: Vec<char> = row_text(buf, y).chars().collect();
+                row.windows(8).position(|w| w.iter().collect::<String>() == " l  logs").map(|x| (y, x as u16))
+            })
+            .expect("the logs chip is in the grid");
+        assert_eq!(buf[(x + 1, y)].symbol(), "l");
+        assert_eq!(buf[(x + 1, y)].bg, Color::Indexed(236));
+        assert_eq!(buf[(x, y)].bg, Color::Indexed(236));
+        assert_eq!(buf[(x + 2, y)].bg, Color::Indexed(236));
+        assert_eq!(buf[(x + 4, y)].symbol(), "l");
+        assert_eq!(buf[(x + 4, y)].fg, Color::Indexed(146));
+        assert_ne!(buf[(x + 4, y)].bg, Color::Indexed(236));
+    });
+}
+
+#[test]
+fn high_contrast_keeps_bracketed_keys() {
+    theme::with(theme::Palette::high_contrast(), || {
+        let mut app = pods_app();
+        let out = render_at(&mut app, 120, 30);
+        let bottom: Vec<&str> = out.lines().rev().take(2).collect();
+        assert!(bottom.iter().any(|l| l.contains("<l> logs")), "{bottom:?}");
+    });
+}
+
+#[test]
+fn version_reads_kpilot() {
+    theme::with(theme::Palette::dark(), || {
+        let mut app = pods_app();
+        let out = render_at(&mut app, 120, 30);
+        let last = out.lines().last().unwrap().trim_end_matches(['"', ' ']);
+        assert!(last.ends_with(&format!("kpilot v{}", overlay::version())), "{last:?}");
+    });
+}
+
+#[test]
+fn key_chips_at_80_columns_still_show_help_and_quit() {
+    theme::with(theme::Palette::dark(), || {
+        let mut app = pods_app();
+        let out = render_at(&mut app, 80, 24);
+        let bottom: String = out.lines().rev().take(2).collect::<Vec<_>>().join("\n");
+        assert!(bottom.contains(" ?  "), "{bottom}");
+        assert!(bottom.contains(" q  quit"), "{bottom}");
+    });
 }

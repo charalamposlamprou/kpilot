@@ -1,6 +1,5 @@
 ---
 source: src/ui/tests.rs
-assertion_line: 3243
 expression: "render_at(&mut app, 100, 30)"
 ---
 " dev   shop                                                                             ○ connecting"
@@ -31,5 +30,5 @@ expression: "render_at(&mut app, 100, 30)"
 "│                                                                                                  │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " pods(shop) › config                                                                                "
-" <:> command  </> search │ <w> wrap       │ <e> edit │ <?> all keys                                 "
-" <esc> back              │ <F> fullscreen │          │ <q> quit                            v10.10.10"
+"  :  command   /  search │  w  wrap       │  e  edit │  ?  all keys                                 "
+"  esc  back              │  F  fullscreen │          │  q  quit                     kpilot v10.10.10"

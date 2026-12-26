@@ -17,5 +17,5 @@ expression: screen
 "│                                                                              │"
 "╰──────────────────────────────────────────────────────────────────────────────╯"
 " pods(shop) › explain pod/liveness-failing · 1 finding                          "
-" <enter> describe  <esc> back │ <l> logs   │ <?> all keys                       "
-" <:> command                  │ <E> events │ <q> quit                  v10.10.10"
+"  enter  describe   esc  back │  l  logs   │  ?  all keys                       "
+"  :  command                  │  E  events │  q  quit           kpilot v10.10.10"

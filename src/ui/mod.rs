@@ -646,15 +646,40 @@ fn write(key: &str, what: &str, priority: u8) -> Hint {
     Hint { write: true, ..hint(key, what, priority) }
 }
 
+/// One hint as drawn: with a chip background ` key ` on the chip, a space,
+/// then `what` in the sub colour; without one, `<key> what` as ever.
+fn hint_spans(key: &str, what: &str) -> Vec<Span<'static>> {
+    if theme::current().chip_bg.is_some() {
+        vec![Span::styled(format!(" {key} "), theme::chip()), Span::styled(format!(" {what}"), theme::sub())]
+    } else {
+        vec![Span::styled(format!("<{key}>"), theme::key()), Span::styled(format!(" {what}"), theme::label())]
+    }
+}
+
 impl Hint {
-    /// On the one-line bar: " <key> what ".
-    fn width(&self) -> usize {
-        self.key.width() + self.what.width() + 5
+    /// The spans of the hint, red when it changes the cluster.
+    fn spans(&self) -> Vec<Span<'static>> {
+        let mut spans = hint_spans(&self.key, &self.what);
+        if self.write {
+            for span in &mut spans {
+                span.style = if theme::current().chip_bg.is_some() {
+                    span.style.patch(Style::new().fg(theme::error().fg.unwrap_or_default()))
+                } else {
+                    theme::error()
+                };
+            }
+        }
+        spans
     }
 
-    /// In the grid: "<key> what".
+    /// On the one-line bar: the hint with a space either side.
+    fn width(&self) -> usize {
+        self.cell_width() + 2
+    }
+
+    /// In the grid: the hint alone.
     fn cell_width(&self) -> usize {
-        self.key.width() + self.what.width() + 3
+        Line::from(hint_spans(&self.key, &self.what)).width()
     }
 }
 
@@ -1166,7 +1191,7 @@ fn version_room(version: &Line) -> usize {
 /// The version at the bottom right: `v0.13.0`, or with a newer release out
 /// `v0.13.0 → v0.14.0`, dim but for the new one, in the accent.
 fn version_line(app: &App) -> Line<'static> {
-    let current = format!("v{}", overlay::version());
+    let current = format!("kpilot v{}", overlay::version());
     match &app.newer_release {
         Some(newer) => Line::from(vec![
             Span::styled(format!("{current} → "), theme::label()),
@@ -1244,10 +1269,7 @@ fn grid_lines(g: &KeyGrid, width: usize, version: &Line<'static>) -> [Line<'stat
                 let used = match g.groups[group][c].cells.get(row) {
                     Some(h) => {
                         // Red says it changes the cluster, nothing else.
-                        let (key, what) =
-                            if h.write { (theme::error(), theme::error()) } else { (theme::key(), theme::label()) };
-                        spans.push(Span::styled(format!("<{}>", h.key), key));
-                        spans.push(Span::styled(format!(" {}", h.what), what));
+                        spans.extend(h.spans());
                         h.cell_width()
                     }
                     None => 0,
@@ -1269,9 +1291,10 @@ fn grid_lines(g: &KeyGrid, width: usize, version: &Line<'static>) -> [Line<'stat
 /// " <key> what " after another, as the one-line bar draws them.
 fn hint_line(hints: Vec<Hint>) -> Line<'static> {
     let mut spans = Vec::with_capacity(hints.len() * 2);
-    for Hint { key, what, .. } in hints {
-        spans.push(Span::styled(format!(" <{key}>"), theme::key()));
-        spans.push(Span::styled(format!(" {what} "), theme::label()));
+    for h in hints {
+        spans.push(Span::raw(" "));
+        spans.extend(h.spans());
+        spans.push(Span::raw(" "));
     }
     Line::from(spans)
 }
