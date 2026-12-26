@@ -46,7 +46,7 @@ Inspired by [k9s](https://github.com/derailed/k9s). This is an independent rewri
 
 ## Coming from k9s-rs
 
-kpilot is k9s-rs under a new name; nothing else changed. The repository moved to
+kpilot is k9s-rs under a new name: the keys and views work as before; see [Look](#look) for what is new. The repository moved to
 `charalamposlamprou/kpilot` (GitHub redirects the old address), and the binary is now `kpilot`.
 
 - **Config:** `$XDG_CONFIG_HOME/kpilot/config.toml` (`~/.config/kpilot/config.toml`). If only the old
