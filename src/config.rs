@@ -18,6 +18,7 @@ const TOP_KEYS: &[&str] = &[
     "readonly",
     "skin",
     "update_check",
+    "sidebar",
     "helm_values",
     "pvc_browser_image",
     "pvc_browser_root",
@@ -41,6 +42,35 @@ pub const PVC_BROWSER_IMAGE: &str = "busybox:1.36";
 /// and ignored, so an old config loads.
 const OLD_BADGE_KEYS: &[&str] = &["badge", "badge_color"];
 const GUARDRAIL_KEYS: &[&str] = &["contexts", "namespaces", "resources", "actions", "deny", "confirm", "reason"];
+
+/// When the sidebar shows: `auto` from 150 columns, `always` from 100,
+/// `never` not at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SidebarMode {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
+impl SidebarMode {
+    pub fn parse(name: &str) -> Option<SidebarMode> {
+        Some(match name {
+            "auto" => SidebarMode::Auto,
+            "always" => SidebarMode::Always,
+            "never" => SidebarMode::Never,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SidebarMode::Auto => "auto",
+            SidebarMode::Always => "always",
+            SidebarMode::Never => "never",
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Skin {
@@ -214,6 +244,8 @@ pub struct Config {
     pub guardrails: Vec<Guardrail>,
     /// Look for a newer release once a day; on unless `false`.
     pub update_check: Option<bool>,
+    /// When the sidebar shows; top level only.
+    pub sidebar: Option<SidebarMode>,
     /// The file still sets `badge` or `badge_color`, which do nothing now.
     pub old_badge_keys: bool,
 }
@@ -236,6 +268,8 @@ pub struct Settings {
     /// The PVC browser's helper pod: its image, and whether it runs as root.
     pub pvc_browser_image: String,
     pub pvc_browser_root: bool,
+    /// Top level only.
+    pub sidebar: SidebarMode,
 }
 
 impl Default for Settings {
@@ -251,6 +285,7 @@ impl Default for Settings {
             helm_values: HelmValues::default(),
             pvc_browser_image: PVC_BROWSER_IMAGE.into(),
             pvc_browser_root: false,
+            sidebar: SidebarMode::Auto,
         }
     }
 }
@@ -264,6 +299,7 @@ struct RawConfig {
     readonly: Option<bool>,
     skin: Option<String>,
     update_check: Option<bool>,
+    sidebar: Option<String>,
     helm_values: Option<String>,
     pvc_browser_image: Option<String>,
     pvc_browser_root: Option<bool>,
@@ -303,6 +339,11 @@ fn parse_skin(name: &str, place: &str) -> Result<Skin, String> {
     Skin::parse(name).ok_or_else(|| {
         format!("{place}: unknown skin \"{name}\" (expected auto, dark, light, high-contrast or classic)")
     })
+}
+
+fn parse_sidebar(name: &str) -> Result<SidebarMode, String> {
+    SidebarMode::parse(name)
+        .ok_or_else(|| format!("sidebar: unknown value \"{name}\" (expected auto, always or never)"))
 }
 
 /// An alias, trimmed; `None` if that leaves nothing.
@@ -403,6 +444,7 @@ pub fn parse(text: &str) -> Result<(Config, Vec<String>), String> {
         pvc_browser_root: raw.pvc_browser_root,
         aliases: raw.aliases,
         update_check: raw.update_check,
+        sidebar: raw.sidebar.as_deref().map(parse_sidebar).transpose()?,
         old_badge_keys,
         ..Config::default()
     };
@@ -542,6 +584,10 @@ pub const TEMPLATE: &str = r##"# kpilot config. Every setting below is commented
 
 # Colours: auto (ask the terminal), dark, light, high-contrast or classic.
 # skin = "auto"
+
+# The sidebar (context, resources, namespaces): "auto" shows it from 150
+# columns, "always" from 100, "never" not at all.
+# sidebar = "auto"
 
 # Refuse every change to the cluster. --readonly always wins.
 # readonly = false
@@ -713,6 +759,7 @@ impl Config {
                 .or_else(|| self.pvc_browser_image.clone())
                 .unwrap_or_else(|| PVC_BROWSER_IMAGE.into()),
             pvc_browser_root: matching().find_map(|c| c.pvc_browser_root).or(self.pvc_browser_root).unwrap_or(false),
+            sidebar: self.sidebar.unwrap_or_default(),
         }
     }
 }
@@ -813,6 +860,13 @@ impl Config {
             row("aliases", count(settings.aliases.len())),
             row("guardrails", count(settings.guardrails.len())),
             row(
+                "sidebar",
+                (
+                    settings.sidebar.name().to_string(),
+                    if self.sidebar.is_some() { Source::TopLevel } else { Source::Default },
+                ),
+            ),
+            row(
                 "update_check",
                 (
                     self.update_check.unwrap_or(true).to_string(),
@@ -903,6 +957,7 @@ mod tests {
             ("pvc_browser_root", s.pvc_browser_root.to_string()),
             ("aliases", s.aliases.len().to_string()),
             ("guardrails", s.guardrails.len().to_string()),
+            ("sidebar", s.sidebar.name().to_string()),
         ]
     }
 
@@ -946,6 +1001,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn sidebar_parses_and_names_the_key_when_wrong() {
+        let (c, _) = parse("sidebar = \"never\"\n").unwrap();
+        assert_eq!(c.sidebar, Some(SidebarMode::Never));
+        assert_eq!(parse("").unwrap().0.settings_for("x", false).sidebar, SidebarMode::Auto);
+        let err = parse("sidebar = \"left\"\n").unwrap_err();
+        assert!(err.contains("sidebar") && err.contains("left"), "{err}");
+        let e = explained("sidebar = \"always\"\n", "dev", false);
+        assert_eq!((of(&e, "sidebar").value.as_str(), &of(&e, "sidebar").source), ("always", &Source::TopLevel));
+        let e = explained("", "dev", false);
+        assert_eq!((of(&e, "sidebar").value.as_str(), &of(&e, "sidebar").source), ("auto", &Source::Default));
     }
 
     #[test]
@@ -1450,6 +1518,7 @@ readonly = false
         let (c, warnings) = parse(&uncommented(TEMPLATE)).unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
         assert!(c.skin.is_some() && c.readonly.is_some() && c.update_check.is_some());
+        assert_eq!(c.sidebar, Some(SidebarMode::Auto));
         assert!(c.default_namespace.is_some() && c.default_view.is_some());
         assert_eq!(c.helm_values, Some(HelmValues::Secrets));
         assert_eq!((c.pvc_browser_image.as_deref(), c.pvc_browser_root), (Some("busybox:1.36"), Some(false)));
@@ -1508,7 +1577,7 @@ readonly = false
         (2590, 0x2219_355d_89d9_e50e),
     ];
     /// (length, FNV-1a) of [`TEMPLATE`].
-    const TEMPLATE_PIN: (usize, u64) = (2600, 0x9b5c_edbe_2a0e_ad6f);
+    const TEMPLATE_PIN: (usize, u64) = (2743, 0x3744_95ef_8734_a3c6);
 
     #[test]
     fn the_template_and_every_past_help_block_are_pinned() {

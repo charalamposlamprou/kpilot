@@ -29,7 +29,7 @@ const OBJECT_MAX: usize = 40;
 const MESSAGE_MIN: usize = 24;
 
 /// `s` cut to `w` columns, ending in `…` when cut.
-fn fit(s: &str, w: usize) -> String {
+pub(super) fn fit(s: &str, w: usize) -> String {
     if s.width() <= w {
         return s.to_owned();
     }

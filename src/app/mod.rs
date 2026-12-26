@@ -21,7 +21,7 @@ use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 
 use crate::cluster::{Cluster, ClusterInfo, LogOpts, LogTarget, Usage, UsageKind, WatchParams};
-use crate::config::{Config, GuardAction, Settings, Skin};
+use crate::config::{Config, GuardAction, Settings, SidebarMode, Skin};
 use crate::explain_gather::ExplainKinds;
 use crate::feed::history::HistorySource;
 use crate::feed::{PodCounts, WatchHealth};
@@ -1056,6 +1056,8 @@ pub struct App {
     pub page: usize,
     /// Namespaces for 1-9, in the order they were first used.
     pub favorites: Vec<String>,
+    /// When the sidebar shows, from the config.
+    pub sidebar: SidebarMode,
     /// For `:` completion.
     namespace_cache: NamespaceCache,
     /// Opened by `start()`; a picker start keeps it for the first context.
@@ -1117,6 +1119,7 @@ impl App {
             version_asked: false,
             credentials: None,
             settings: Settings { readonly, ..Settings::default() },
+            sidebar: SidebarMode::default(),
             server_version: ServerVersion::Loading,
             registry: Registry::builtin(),
             views: Vec::new(),
@@ -1188,6 +1191,7 @@ impl App {
     /// open Helm values views mask (shown again so).
     pub fn apply_settings(&mut self, settings: Settings) {
         self.readonly = settings.readonly;
+        self.sidebar = settings.sidebar;
         for view in &mut self.views {
             if let View::Text(t) = view
                 && let Some(helm) = t.helm.as_mut()

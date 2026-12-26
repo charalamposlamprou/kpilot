@@ -1610,6 +1610,7 @@ fn a_read_only_context_flags_the_header_and_drops_write_keys_until_left() {
     };
     let mut app = app_rw();
     switch(&mut app, "prod", true);
+    app.sidebar = crate::config::SidebarMode::Never;
     let screen = render_at(&mut app, 160, 6);
     insta::assert_snapshot!(screen);
     assert!(!screen.lines().last().unwrap().contains("delete"));
@@ -3034,6 +3035,7 @@ fn the_full_name_shows_only_when_it_differs_from_the_alias() {
     assert!(prod.starts_with('…') && prod.ends_with("cluster/payments-prod-eu-central-001"), "{screen}");
     assert!(!prod.contains("arn:aws"), "{screen}");
     // With room, all of it.
+    app.sidebar = crate::config::SidebarMode::Never;
     let wide = render_at(&mut app, 170, 12);
     assert!(line_of(&wide, PICKER_ALIAS).contains(PICKER_ARN), "{wide}");
 }
@@ -3117,6 +3119,7 @@ fn pairs_picker() -> App {
 #[test]
 fn a_picker_of_cluster_user_pairs_marks_them_dim() {
     let mut app = pairs_picker();
+    app.sidebar = crate::config::SidebarMode::Never;
     let dark = theme::Palette::dark();
     let buf = buffer_at(&mut app, dark, 160, 12);
     let screen: Vec<String> = (0..buf.area.height).map(|y| buf_line(&buf, y)).collect();
@@ -4854,6 +4857,8 @@ fn argo_table(name: &str, objects: &[serde_json::Value]) -> App {
     kinds.push(kind("Application", "applications"));
     kinds.push(kind("Rollout", "rollouts"));
     let mut app = app("all", false);
+    // These snapshots are the table's own width.
+    app.sidebar = crate::config::SidebarMode::Never;
     app.update(AppEvent::Discovered { kinds, fresh: true });
     keys(&mut app, &format!(":{name}\n"));
     let (id, cols) = match app.top() {
@@ -6283,4 +6288,72 @@ fn a_rule_separates_the_header_from_the_rows() {
     assert_eq!(buf[(5, hy + 1)].fg, theme::Palette::dark().border);
     let (_, y) = find(&buf, "api-1");
     assert_eq!(y, hy + 2);
+}
+
+#[test]
+fn the_sidebar_shows_from_the_right_width_only() {
+    use super::sidebar::width_for;
+    use crate::config::SidebarMode::{Always, Auto, Never};
+    assert_eq!((width_for(Auto, 149, false, false), width_for(Auto, 150, false, false)), (0, 30));
+    assert_eq!((width_for(Always, 99, false, false), width_for(Always, 100, false, false)), (0, 30));
+    assert_eq!(width_for(Never, 300, false, false), 0);
+    for mode in [Auto, Always] {
+        assert_eq!(width_for(mode, 300, true, false), 0, "compact");
+        assert_eq!(width_for(mode, 300, false, true), 0, "fullscreen");
+    }
+}
+
+fn sidebar_app() -> App {
+    let mut app = app("shop", false);
+    app.favorites = vec!["shop".into(), "default".into()];
+    app.server_version = ServerVersion::Known("v1.35.0".into());
+    let names: Vec<String> = (0..12).map(|i| format!("web-{i}")).collect();
+    let list: Vec<(&str, &str, i64)> = names.iter().map(|n| ("shop", n.as_str(), 45)).collect();
+    pods(&mut app, &list);
+    app
+}
+
+#[test]
+fn sidebar_shows_at_160() {
+    let mut app = sidebar_app();
+    let buf = buffer_at(&mut app, theme::Palette::dark(), 160, 40);
+    let rows: Vec<String> = (0..40).map(|y| buf_line(&buf, y)).collect();
+    let left = |y: usize| rows[y].chars().take(30).collect::<String>();
+    let all: String = (0..40).map(left).collect::<Vec<_>>().join("\n");
+    assert!(all.contains("╭ Context"), "{all}");
+    assert!(all.contains("╭ Resources  :"), "{all}");
+    assert!(all.contains("╭ Namespaces  0-9"), "{all}");
+    assert!(all.contains("● shop"), "{all}");
+    assert!(all.contains("0   all") && all.contains("k8s 1.35"), "{all}");
+    // The Pods row: the bar, the cursor tint, the count.
+    let y = (0..40).find(|&y| left(y).contains("Pods")).expect(&all);
+    assert!(left(y).starts_with("│▍ Pods") && left(y).contains("12"), "{all}");
+    let tint = theme::with(theme::Palette::dark(), || theme::cursor(crate::model::row::Health::Ok).bg);
+    assert!(tint.is_some());
+    assert_eq!(buf[(5, y as u16)].bg, tint.unwrap());
+    // Others carry no count, and Pulses none ever.
+    let y = (0..40).find(|&y| left(y).contains("Deployments")).expect(&all);
+    assert!(!left(y).chars().any(|c| c.is_ascii_digit()), "{all}");
+    // The crumb line drops the namespace keys.
+    assert!(!rows[38].contains("<1> shop"), "{}", rows[38]);
+    let mut narrow = sidebar_app();
+    assert!(render_at(&mut narrow, 140, 40).contains("<1> shop"));
+}
+
+#[test]
+fn sidebar_cuts_long_names() {
+    let mut app = sidebar_app();
+    app.info.context = "c".repeat(63);
+    let buf = buffer_at(&mut app, theme::Palette::dark(), 160, 40);
+    let line = buf_line(&buf, 2);
+    let left: String = line.chars().take(30).collect();
+    assert!(left.starts_with('│') && left.ends_with('│'), "{left}");
+    assert!(left.contains("c…"), "{left}");
+    assert_eq!(buf[(29, 2)].symbol(), "│");
+}
+
+#[test]
+fn sidebar_160x40() {
+    let mut app = sidebar_app();
+    insta::assert_snapshot!(render_at(&mut app, 160, 40));
 }

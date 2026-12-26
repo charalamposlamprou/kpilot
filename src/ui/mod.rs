@@ -7,6 +7,7 @@ pub mod help;
 pub mod logs;
 pub mod overlay;
 pub mod pulses;
+pub mod sidebar;
 pub mod table;
 pub mod text;
 pub mod theme;
@@ -50,34 +51,40 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
         Constraint::Length(keys_h),
     ])
     .areas(frame.area());
+    // The sidebar takes the left of the body; the popup and overlays keep all of it.
+    let side_w = sidebar::width_for(app.sidebar, frame.area().width, app.compact, fullscreen);
+    let [side, main] = Layout::horizontal([Constraint::Length(side_w), Constraint::Min(0)]).areas(body);
     if chrome > 0 {
         draw_header(frame, header, app);
     }
     if prompt_h > 0 {
         draw_prompt(frame, prompt, app);
     }
+    if side_w > 0 {
+        sidebar::draw(frame.buffer_mut(), side, app);
+    }
     let metrics = app.metrics_served();
     let (now, clock, forwards, scoped) = (app.now, app.clock, &app.forwards, app.namespace.as_deref());
     match app.views.last_mut() {
         Some(View::Table(t)) => {
-            let page = table::draw(frame.buffer_mut(), body, t, now, clock, forwards, scoped);
+            let page = table::draw(frame.buffer_mut(), main, t, now, clock, forwards, scoped);
             app.page = page;
         }
-        Some(View::Text(t)) => text::draw(frame.buffer_mut(), body, t),
-        Some(View::Logs(l)) => logs::draw(frame.buffer_mut(), body, l),
-        Some(View::Explain(e)) => explain::draw(frame.buffer_mut(), body, e),
-        Some(View::Xray(x)) => xray::draw(frame.buffer_mut(), body, x),
-        Some(View::Pulses(p)) => pulses::draw(frame.buffer_mut(), body, p, now, metrics, &app.registry),
+        Some(View::Text(t)) => text::draw(frame.buffer_mut(), main, t),
+        Some(View::Logs(l)) => logs::draw(frame.buffer_mut(), main, l),
+        Some(View::Explain(e)) => explain::draw(frame.buffer_mut(), main, e),
+        Some(View::Xray(x)) => xray::draw(frame.buffer_mut(), main, x),
+        Some(View::Pulses(p)) => pulses::draw(frame.buffer_mut(), main, p, now, metrics, &app.registry),
         None => {
             if let Some(name) = app.waiting_for() {
                 let line = Line::styled(crate::app::waiting_text(name), theme::label());
-                frame.render_widget(line, Rect { height: body.height.min(1), ..body });
+                frame.render_widget(line, Rect { height: main.height.min(1), ..main });
             }
         }
     }
     draw_suggestions(frame, body, app);
     if crumbs_h > 0 {
-        draw_crumbs(frame, crumbs, app);
+        draw_crumbs(frame, crumbs, app, side_w > 0);
     }
     if let Some(p) = app.progress() {
         draw_progress(frame, progress_area, &p);
@@ -519,7 +526,7 @@ fn namespace_keys(app: &App) -> Option<Line<'static>> {
 /// The breadcrumb, with the namespace keys on the right. On a narrow
 /// line the keys give way, the last favorite first: the breadcrumb says
 /// where you are.
-fn draw_crumbs(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_crumbs(frame: &mut Frame, area: Rect, app: &App, sidebar: bool) {
     let mut spans = vec![Span::raw(" ")];
     for (i, v) in app.views.iter().enumerate() {
         if i > 0 {
@@ -530,7 +537,8 @@ fn draw_crumbs(frame: &mut Frame, area: Rect, app: &App) {
     }
     let crumbs = Line::from(spans);
     let room = (area.width as usize).saturating_sub(crumbs.width() + 1);
-    let area = match namespace_keys(app) {
+    let keys = if sidebar { None } else { namespace_keys(app) };
+    let area = match keys {
         Some(mut keys) => {
             while keys.width() > room && keys.spans.len() > 2 {
                 keys.spans.truncate(keys.spans.len() - 2);
