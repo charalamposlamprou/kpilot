@@ -32,8 +32,6 @@ use crate::feed::WatchHealth;
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let fullscreen = app.fullscreen_now();
     let chrome = u16::from(!app.compact && !fullscreen);
-    // Only the filter keeps a line of its own; the command prompt is a popup.
-    let prompt_h = u16::from(app.prompt.as_ref().is_some_and(|p| p.kind == PromptKind::Filter));
     let crumbs_h = u16::from(!fullscreen);
     let progress_h = u16::from(!app.in_flight.is_empty());
     let flash_h = u16::from(app.flash.is_some());
@@ -41,17 +39,27 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let credentials_h = u16::from(credential_line(app).is_some());
     // The key grid: two rows, one on a narrow terminal.
     let keys_h = if chrome > 0 { grid_rows(app, frame.area().width) } else { 0 };
-    let [header, prompt, body, crumbs, progress_area, credentials, flash, keys] = Layout::vertical([
-        Constraint::Length(chrome),
-        Constraint::Length(prompt_h),
-        Constraint::Min(0),
-        Constraint::Length(crumbs_h),
-        Constraint::Length(progress_h),
-        Constraint::Length(credentials_h),
-        Constraint::Length(flash_h),
-        Constraint::Length(keys_h),
-    ])
-    .areas(frame.area());
+    let layout = |prompt_h: u16| {
+        Layout::vertical([
+            Constraint::Length(chrome),
+            Constraint::Length(prompt_h),
+            Constraint::Min(0),
+            Constraint::Length(crumbs_h),
+            Constraint::Length(progress_h),
+            Constraint::Length(credentials_h),
+            Constraint::Length(flash_h),
+            Constraint::Length(keys_h),
+        ])
+        .areas::<8>(frame.area())
+    };
+    // The filter keeps a line of its own. The command prompt is a popup, or
+    // that same line where the body is too small for a box.
+    let prompt_h = match app.prompt.as_ref().map(|p| p.kind) {
+        Some(PromptKind::Filter) => 1,
+        Some(PromptKind::Command) if !popup_fits(layout(0)[2]) => 1,
+        _ => 0,
+    };
+    let [header, prompt, body, crumbs, progress_area, credentials, flash, keys] = layout(prompt_h);
     // The sidebar takes the left of the body; the popup and overlays keep all of it.
     let side_w = sidebar::width_for(app.sidebar, frame.area().width, app.compact, fullscreen);
     let [side, main] = Layout::horizontal([Constraint::Length(side_w), Constraint::Min(0)]).areas(body);
@@ -427,13 +435,19 @@ fn cut_start(s: &str, cells: usize) -> String {
 
 fn draw_prompt(frame: &mut Frame, area: Rect, app: &App) {
     let Some(p) = &app.prompt else { return };
-    if p.kind != PromptKind::Filter {
-        return;
+    let sigil = if p.kind == PromptKind::Filter { " /" } else { " :" };
+    let mut spans = vec![Span::styled(sigil, theme::key()), Span::styled(p.input.clone(), theme::value())];
+    if p.kind == PromptKind::Command {
+        spans.push(Span::styled(p.ghost(), theme::ghost()));
     }
-    let spans = vec![Span::styled(" /", theme::key()), Span::styled(p.input.clone(), theme::value())];
     frame.render_widget(Line::from(spans), area);
     let x = area.x + 2 + p.input.chars().count() as u16;
     frame.set_cursor_position(Position::new(x.min(area.right().saturating_sub(1)), area.y));
+}
+
+/// Whether a body of this size has room for the command popup.
+fn popup_fits(body: Rect) -> bool {
+    body.height >= 5 && body.width >= 12
 }
 
 /// The command prompt: a box in the middle of `body`, with the rest of
@@ -441,7 +455,7 @@ fn draw_prompt(frame: &mut Frame, area: Rect, app: &App) {
 /// footer, border. It shrinks with the room and never leaves `body`.
 fn draw_command_popup(frame: &mut Frame, body: Rect, app: &App) {
     let Some(p) = &app.prompt else { return };
-    if p.kind != PromptKind::Command || body.height < 5 || body.width < 12 {
+    if p.kind != PromptKind::Command || !popup_fits(body) {
         return;
     }
     frame.buffer_mut().set_style(body, Style::new().add_modifier(Modifier::DIM));

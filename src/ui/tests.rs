@@ -276,9 +276,21 @@ fn prompt_list_shrinks_and_never_leaves_its_place() {
     for (w, h) in [(80, 24), (40, 10), (20, 6), (12, 5), (80, 4)] {
         let mut app = app("shop", false);
         keys(&mut app, ":s");
-        let screen = render_at(&mut app, w, h);
+        let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let screen = term.backend().to_string();
+        let cursor = term.get_cursor_position().unwrap();
         let lines: Vec<&str> = screen.lines().map(|l| l.trim_matches('"')).collect();
         assert_eq!(lines.len(), h as usize, "{w}x{h}");
+        // The typed input is always on screen, with the cursor right after it:
+        // in the box, or on the prompt line where there is no room for a box.
+        let on_cursor: Vec<char> = lines[cursor.y as usize].chars().collect();
+        assert_eq!(on_cursor[cursor.x as usize - 1], 's', "the cursor follows the input at {w}x{h}: {screen}");
+        assert!(
+            on_cursor[..cursor.x as usize].iter().collect::<String>().contains(": s")
+                || on_cursor[..cursor.x as usize].iter().collect::<String>().contains(":s"),
+            "{w}x{h}: {screen}"
+        );
         assert!(lines.iter().all(|l| l.chars().count() == w as usize), "{w}x{h}: {screen}");
         // The popup stays inside the screen and shrinks with the room; where
         // the body is too small for a box, there is none and nothing breaks.
@@ -292,7 +304,9 @@ fn prompt_list_shrinks_and_never_leaves_its_place() {
             let r = lines[top].chars().count() - 1 - lines[top].chars().rev().position(|c| c == '╮').unwrap();
             assert!(l < r && r < w as usize, "{w}x{h}: {screen}");
         } else {
-            assert!(w < 16 || h < 10, "a popup fits at {w}x{h}: {screen}");
+            // No box: the prompt line carries the input.
+            assert!(lines.iter().any(|l| l.starts_with(" :s")), "{w}x{h}: {screen}");
+            assert!(!screen.contains("╭ :"), "{w}x{h}: {screen}");
         }
     }
 }
