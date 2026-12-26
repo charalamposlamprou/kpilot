@@ -375,7 +375,7 @@ fn narrow_terminal_shrinks_other_columns_before_name() {
     let mut app = app("shop", false);
     keys(&mut app, ":po all\n");
     pods(&mut app, &[("load-07", "pending-869d7449dc-2abcd", 45), ("load-07", "pending-869d7449dc-2wxyz", 45)]);
-    let screen = render_at(&mut app, 83, 10);
+    let screen = render_at(&mut app, 80, 10);
     assert!(screen.contains("pending-869d7449dc-2abcd") && screen.contains("pending-869d7449dc-2wxyz"), "{screen}");
     assert!(screen.contains("AGE"), "AGE still fits: {screen}");
     assert!(screen.contains("STATUS") && !screen.contains("NODE"), "optional columns go first: {screen}");
@@ -5429,7 +5429,7 @@ fn a_releases_history_offers_m_n_v_d_and_marks() {
         screen.lines().find(|l| l.contains(&format!("  {rev}  "))).unwrap().trim_start_matches('"').to_owned()
     };
     assert!(row("3").starts_with("│ ●") && !row("3").contains('◆'), "{screen}");
-    assert!(row("2").starts_with("│   ◆") && !row("2").contains('●'), "{screen}");
+    assert!(row("2").starts_with("│   ◆") && !row("2").split("● deployed").next().unwrap().contains('●'), "{screen}");
     assert!(row("1").starts_with("│▍●"), "{screen}");
     insta::assert_snapshot!("helm_release_history_marked", screen);
 }
@@ -6236,6 +6236,16 @@ fn the_table_status_counts_position_and_failures() {
     let buf = buffer_at(&mut app, theme::Palette::dark(), 100, 14);
     let y = 1;
     assert!(row_text(&buf, y).trim_end().ends_with(" 2 of 4 · 1 failing ╮"), "{}", row_text(&buf, y));
+}
+
+#[test]
+fn the_failing_count_follows_the_filter() {
+    let mut app = four_pods();
+    keys(&mut app, "/api\n");
+    let buf = buffer_at(&mut app, theme::Palette::dark(), 100, 14);
+    let top = row_text(&buf, 1);
+    assert!(top.trim_end().ends_with(" 1 of 1 ╮"), "{top}");
+    assert!(!top.contains("failing"), "{top}");
 }
 
 #[test]

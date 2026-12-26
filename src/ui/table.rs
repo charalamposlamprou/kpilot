@@ -42,10 +42,10 @@ const FORWARD_FAILING: &str = " ⇄!";
 const STATUS: &str = "STATUS";
 const GLYPH: u16 = 2;
 
-/// Whether this table's STATUS column leads with the row's health: only a
-/// resource table's does.
+/// Whether this table's STATUS column leads with the row's health: any
+/// table that has one.
 fn status_glyphs(view: &TableView) -> bool {
-    view.mode == TableMode::Resource && view.model.column(STATUS).is_some()
+    view.mode != TableMode::Contexts && view.model.column(STATUS).is_some()
 }
 
 /// The right of the title: where the cursor is, and how many rows fail.
@@ -55,7 +55,7 @@ fn table_status(view: &TableView) -> Option<Line<'static>> {
     if !model.loaded() || model.is_empty() {
         return None;
     }
-    let failing = model.rows().iter().filter(|r| r.health == Health::Error).count();
+    let failing = model.failing();
     let mut spans = vec![Span::styled(format!(" {} of {}", model.cursor() + 1, model.len()), theme::count())];
     if failing > 0 {
         spans.push(Span::styled(format!(" · {failing} failing"), theme::error()));
@@ -201,7 +201,8 @@ pub fn draw(
         let (style, arrow_style) = (theme::header(), theme::sort_arrow());
         let label_w = name.len() as u16 + arrow.chars().count() as u16;
         // STATUS's text starts after its glyph, and so does its header.
-        let off = if glyphs && *name == STATUS { GLYPH } else { 0 };
+        // (a STATUS squeezed to its header gives the header the glyph's place)
+        let off = if glyphs && *name == STATUS && w >= name.len() as u16 + GLYPH { GLYPH } else { 0 };
         let start = if kind.right() { x + w.saturating_sub(label_w) } else { x + off };
         // A cut column's header is cut the same way.
         let room = w.saturating_sub(off);
@@ -450,7 +451,7 @@ fn fit_columns<'a>(
     let widths = model.widths();
     let mut layout: Vec<Col> = Vec::with_capacity(cols.len() + 2);
     // STATUS keeps room for its glyph.
-    let glyph_room = |name: &str| if *mode == TableMode::Resource && name == STATUS { GLYPH } else { 0 };
+    let glyph_room = |name: &str| if *mode != TableMode::Contexts && name == STATUS { GLYPH } else { 0 };
     let extra = |c: &columns::Column| glyph_room(&c.name);
     let col = |i: usize, c: &'a columns::Column| {
         (c.name.as_str(), widths[i + 2] as u16 + extra(c), c.kind, SortKey::Column(i), Some(i), c.optional)
@@ -497,7 +498,7 @@ fn fit_columns<'a>(
                 .enumerate()
                 .filter(|(i, c)| match *i {
                     i if i == name_col => c.1 > name_floor,
-                    _ => fit && c.1 > 0 && c.2 == ColKind::Text && c.1 > c.0.len() as u16 + 1 + glyph_room(c.0),
+                    _ => fit && c.1 > 0 && c.2 == ColKind::Text && c.1 > c.0.len() as u16 + 1,
                 })
                 .max_by_key(|(_, c)| c.1)
                 .map(|(i, _)| i);

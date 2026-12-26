@@ -52,6 +52,8 @@ pub struct TableModel {
     rows: Vec<RowRef>,
     /// Indexes into `rows`, in display order.
     order: Vec<u32>,
+    /// How many of the rows in `order` are Error, counted when it is built.
+    failing: usize,
     sort: Sort,
     filter: Option<Filter>,
     /// Only rows that need attention (Warn or Error).
@@ -89,6 +91,7 @@ impl TableModel {
             columns,
             rows: Vec::new(),
             order: Vec::new(),
+            failing: 0,
             sort: Sort { key: SortKey::Name, desc: false },
             filter: None,
             faults_only: false,
@@ -228,6 +231,11 @@ impl TableModel {
 
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
+    }
+
+    /// How many of the rows shown (after the filter) are in Error.
+    pub fn failing(&self) -> usize {
+        self.failing
     }
 
     pub fn total(&self) -> usize {
@@ -470,6 +478,7 @@ impl TableModel {
             (!faults_only || matches!(r.health, Health::Warn | Health::Error))
                 && filter.as_ref().is_none_or(|f| f.matches(r, cols))
         }));
+        self.failing = self.order.iter().filter(|&&i| rows[i as usize].health == Health::Error).count();
         self.order.sort_unstable_by(|&a, &b| {
             let (ia, ib) = (a as usize, b as usize);
             let (a, b) = (&rows[ia], &rows[ib]);
@@ -776,6 +785,21 @@ mod tests {
         assert_eq!(marked, vec!["db-0"], "a vanished row is skipped");
         m.set_rows(vec![row("a", "db-0", 1), row("a", "web-1", 1), row("a", "web-2", 1)]);
         assert_eq!(m.marked_count(), 2, "and it is marked again if it returns");
+    }
+
+    #[test]
+    fn failing_counts_the_rows_shown_and_follows_filter_and_updates() {
+        use crate::model::row::Health::*;
+        let mut m = model(vec![health_row("a-ok", Ok), health_row("b-err", Error), health_row("c-err", Error)]);
+        assert_eq!(m.failing(), 2);
+        m.set_filter("a-");
+        assert_eq!(m.failing(), 0, "a filtered-out failure is not counted");
+        m.set_filter("");
+        assert_eq!(m.failing(), 2);
+        m.set_rows(vec![health_row("a-ok", Ok), health_row("b-err", Ok), health_row("c-err", Error)]);
+        assert_eq!(m.failing(), 1);
+        m.set_faults_only(true);
+        assert_eq!(m.failing(), 1);
     }
 
     #[test]
