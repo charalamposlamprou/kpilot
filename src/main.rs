@@ -22,6 +22,11 @@ enum Begin {
     Pick(Option<String>),
 }
 
+/// `--log-level`/`KPILOT_LOG`, else the old `K9SRS_LOG`, else `info`.
+fn log_filter(args: &Args) -> String {
+    logging::resolve_filter(args.log_level.clone(), std::env::var("K9SRS_LOG").ok())
+}
+
 fn main() -> Result<()> {
     let args = Args::parse();
     // Before logging and the kubeconfig: it needs neither.
@@ -37,7 +42,7 @@ fn main() -> Result<()> {
         });
         std::process::exit(code);
     }
-    let log = logging::init(args.log_file.as_deref(), &args.log_level)?;
+    let log = logging::init(args.log_file.as_deref(), &log_filter(&args))?;
     tracing::info!(version = env!("CARGO_PKG_VERSION"), log = %log.path.display(), "starting");
 
     // A broken config is fatal; the TUI isn't up yet, so stderr is safe.
@@ -56,7 +61,7 @@ fn main() -> Result<()> {
     }
     // Shared with the connector: a config saved from `:config` replaces it.
     let shared: SharedConfig = Arc::new(std::sync::RwLock::new(config.clone()));
-    let state_path = state::state_path();
+    let state_path = state::migrated_state_path();
     let state = match &state_path {
         Some(path) => state::load_state(path),
         None => {
@@ -177,7 +182,7 @@ fn explain_command(args: &Args, explain: &ExplainArgs) -> Result<i32> {
     if args.all_namespaces {
         bail!("explain works in one namespace: name it with -n");
     }
-    let log = logging::init(args.log_file.as_deref(), &args.log_level)?;
+    let log = logging::init(args.log_file.as_deref(), &log_filter(args))?;
     tracing::info!(version = env!("CARGO_PKG_VERSION"), log = %log.path.display(), "explain");
     let (config, _) = config::load(args.config.as_deref()).map_err(|e| {
         let path = config::config_path(args.config.as_deref()).unwrap_or_default();

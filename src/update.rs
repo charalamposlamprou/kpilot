@@ -4,7 +4,8 @@
 //! next start. Every failure (offline, rate-limited, an odd answer) is
 //! silent: logged at debug level, and the notice simply doesn't show.
 //!
-//! `update_check = false` in the config, `K9SRS_NO_UPDATE_CHECK`, or a
+//! `update_check = false` in the config, `KPILOT_NO_UPDATE_CHECK` (or the old
+//! `K9SRS_NO_UPDATE_CHECK`), or a
 //! stdout that isn't a terminal turns it off.
 
 use std::path::{Path, PathBuf};
@@ -19,7 +20,9 @@ use crate::app::AppEvent;
 /// The latest release, as GitHub's API tells it.
 pub const LATEST_URL: &str = "https://api.github.com/repos/charalamposlamprou/k9s-rs/releases/latest";
 /// Set (to anything) to never check.
-pub const OPT_OUT_ENV: &str = "K9SRS_NO_UPDATE_CHECK";
+pub const OPT_OUT_ENV: &str = "KPILOT_NO_UPDATE_CHECK";
+/// The name k9s-rs used; still honoured.
+pub const OLD_OPT_OUT_ENV: &str = "K9SRS_NO_UPDATE_CHECK";
 /// How often to ask, at most.
 pub const CHECK_EVERY: i64 = 24 * 3600;
 /// The whole request, answer included.
@@ -96,11 +99,12 @@ impl Allowed {
     /// From the config's `update_check` and this process's environment.
     pub fn from_env(update_check: Option<bool>) -> Self {
         use std::io::IsTerminal;
-        Self::new(update_check, std::env::var_os(OPT_OUT_ENV), std::io::stdout().is_terminal())
+        let opt_out = crate::config::env_with_fallback(OPT_OUT_ENV, OLD_OPT_OUT_ENV).map(std::ffi::OsString::from);
+        Self::new(update_check, opt_out, std::io::stdout().is_terminal())
     }
 
     /// From the config's `update_check`, the value of
-    /// [`OPT_OUT_ENV`] (set at all, even empty, opts out), and whether
+    /// [`OPT_OUT_ENV`] or [`OLD_OPT_OUT_ENV`] (set at all, even empty, opts out), and whether
     /// stdout is a terminal.
     pub fn new(update_check: Option<bool>, opt_out: Option<std::ffi::OsString>, tty: bool) -> Self {
         Self { config: update_check.unwrap_or(true), env_opt_out: opt_out.is_some(), tty }
@@ -149,7 +153,7 @@ impl Plan {
     /// The startup plan: `update.toml` beside `state_path`, the config's
     /// `update_check` and the environment, at `now`.
     pub fn at_startup(state_path: Option<&Path>, update_check: Option<bool>, current: &str, now: i64) -> Self {
-        let path = state_path.map(update_path);
+        let path = state_path.map(migrated_update_path);
         let state = path.as_deref().map(load).unwrap_or_default();
         Self::new(path, &state, Allowed::from_env(update_check), current, now)
     }
@@ -164,6 +168,18 @@ impl Plan {
 /// `update.toml` beside `state.toml`.
 pub fn update_path(state_path: &Path) -> PathBuf {
     state_path.with_file_name("update.toml")
+}
+
+/// [`update_path`], with the `update.toml` k9s-rs left moved there first
+/// (or that old file itself, if it can't be moved).
+pub fn migrated_update_path(state_path: &Path) -> PathBuf {
+    crate::state::migrate_beside(&update_path(state_path))
+}
+
+/// Whether either opt-out variable is set (at all, even empty), through `get`.
+#[cfg(test)]
+fn opted_out_in(get: impl Fn(&str) -> Option<String>) -> bool {
+    crate::config::lookup_with_fallback(get, OPT_OUT_ENV, OLD_OPT_OUT_ENV).is_some()
 }
 
 /// The state at `path`; empty if missing or broken.
@@ -336,6 +352,29 @@ mod tests {
         assert_eq!(parse_release(br#"{"message":"API rate limit exceeded","documentation_url":"x"}"#), None);
         assert_eq!(parse_release(b"<html>bad gateway</html>"), None);
         assert_eq!(parse_release(b""), None);
+    }
+
+    #[test]
+    fn the_old_opt_out_variable_still_opts_out() {
+        let env = |pairs: &'static [&'static str]| move |k: &str| pairs.contains(&k).then(|| "1".to_string());
+        assert!(opted_out_in(env(&["K9SRS_NO_UPDATE_CHECK"])), "only the old name");
+        assert!(opted_out_in(env(&["KPILOT_NO_UPDATE_CHECK"])));
+        assert!(!opted_out_in(env(&[])));
+    }
+
+    #[test]
+    fn update_toml_moves_from_the_old_directory_once() {
+        let d = std::env::temp_dir().join(format!("kpilot-update-mig-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let old = d.join("k9s-rs").join("update.toml");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "checked_at = 5\n").unwrap();
+        let state = d.join("kpilot").join("state.toml");
+        let path = migrated_update_path(&state);
+        assert_eq!(path, d.join("kpilot").join("update.toml"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "checked_at = 5\n");
+        assert!(!old.exists());
+        let _ = std::fs::remove_dir_all(d);
     }
 
     const ON: Allowed = Allowed { config: true, env_opt_out: false, tty: true };

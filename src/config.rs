@@ -433,36 +433,98 @@ pub(crate) fn base_dir(
     xdg.and_then(absolute).or_else(|| home.and_then(absolute).map(|h| h.join(home_rel)))
 }
 
-/// `--config`, else `$XDG_CONFIG_HOME/k9s-rs/config.toml`, else
-/// `~/.config/k9s-rs/config.toml` (also on macOS); `None` when neither
-/// variable is set.
-pub fn config_path(explicit: Option<&Path>) -> Option<PathBuf> {
-    if let Some(p) = explicit {
-        return Some(p.to_path_buf());
+/// Where the config is read from, and saved to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigSource {
+    /// The kpilot path (it may not exist yet), or an explicit `--config`.
+    New(PathBuf),
+    /// Only the file under the old k9s-rs name exists: it is read, and
+    /// saved back to, where it is; `new` is where to move it.
+    Old { old: PathBuf, new: PathBuf },
+}
+
+impl ConfigSource {
+    /// The file to read and save.
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::New(p) | Self::Old { old: p, .. } => p,
+        }
     }
-    let base = base_dir(std::env::var_os("XDG_CONFIG_HOME"), std::env::var_os("HOME"), ".config")?;
-    Some(base.join("k9s-rs").join("config.toml"))
+}
+
+/// `<xdg>/kpilot/config.toml` if that file exists, else
+/// `<xdg>/k9s-rs/config.toml` if only that one does, else the first, where
+/// `<xdg>` is `xdg` if absolute, else `home`/.config (also on macOS).
+/// `None` when `home` isn't absolute either.
+pub fn config_location(xdg: Option<&Path>, home: &Path) -> Option<ConfigSource> {
+    let base = match xdg.filter(|p| p.is_absolute()) {
+        Some(x) => x.to_path_buf(),
+        None if home.is_absolute() => home.join(".config"),
+        None => return None,
+    };
+    let new = base.join("kpilot").join("config.toml");
+    let old = base.join("k9s-rs").join("config.toml");
+    Some(if !new.exists() && old.exists() { ConfigSource::Old { old, new } } else { ConfigSource::New(new) })
+}
+
+/// `--config`, else [`config_location`] of `$XDG_CONFIG_HOME` and `$HOME`:
+/// `~/.config/kpilot/config.toml` unless only the old
+/// `k9s-rs/config.toml` exists, which is then the path to read and save;
+/// `None` when neither variable is usable.
+pub fn config_path(explicit: Option<&Path>) -> Option<PathBuf> {
+    config_source(explicit).map(|s| s.path().to_path_buf())
+}
+
+fn config_source(explicit: Option<&Path>) -> Option<ConfigSource> {
+    if let Some(p) = explicit {
+        return Some(ConfigSource::New(p.to_path_buf()));
+    }
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    config_location(xdg.as_deref(), &home)
+}
+
+/// The value of `new`, else of `old`, else `None`: for an environment
+/// variable that was renamed.
+pub fn env_with_fallback(new: &str, old: &str) -> Option<String> {
+    lookup_with_fallback(|k| std::env::var_os(k).map(|v| v.to_string_lossy().into_owned()), new, old)
+}
+
+/// [`env_with_fallback`] over any lookup.
+pub fn lookup_with_fallback(get: impl Fn(&str) -> Option<String>, new: &str, old: &str) -> Option<String> {
+    get(new).or_else(|| get(old))
 }
 
 /// Load the config; unknown-key warnings go to the log, and are returned
 /// for the app to mention. A missing file is an empty config, unless the
 /// path was given explicitly; so is having nowhere to look (with a warning).
+/// A config read from the old k9s-rs location adds one warning saying so.
 pub fn load(explicit: Option<&Path>) -> Result<(Config, Vec<String>), String> {
-    let Some(path) = config_path(explicit) else {
+    load_source(config_source(explicit), explicit.is_some())
+}
+
+pub(crate) fn load_source(source: Option<ConfigSource>, explicit: bool) -> Result<(Config, Vec<String>), String> {
+    let Some(source) = source else {
         let w = "neither HOME nor XDG_CONFIG_HOME is set: no config file read".to_string();
         tracing::warn!("{w}");
         return Ok((Config::default(), vec![w]));
     };
-    let text = match std::fs::read_to_string(&path) {
+    let path = source.path();
+    let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && explicit.is_none() => {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !explicit => {
             return Ok((Config::default(), Vec::new()));
         }
         Err(e) => return Err(e.to_string()),
     };
-    let (config, warnings) = parse(&text)?;
+    let (config, mut warnings) = parse(&text)?;
     for w in &warnings {
         tracing::warn!(path = %path.display(), "{w}");
+    }
+    if let ConfigSource::Old { old, new } = &source {
+        let w = format!("config read from {}; move it to {}", old.display(), new.display());
+        tracing::warn!("{w}");
+        warnings.push(w);
     }
     Ok((config, warnings))
 }
@@ -995,6 +1057,61 @@ confirm = "type-name"
             None => unsafe { std::env::remove_var("XDG_CONFIG_HOME") },
         }
         assert_eq!(loaded, Ok((Config::default(), Vec::new())));
+    }
+
+    #[test]
+    fn config_location_prefers_the_new_name_and_falls_back_to_the_old() {
+        let xdg = scratch("loc-xdg");
+        let (new, old) = (xdg.join("kpilot").join("config.toml"), xdg.join("k9s-rs").join("config.toml"));
+        let home = Path::new("/home/me");
+        // Neither: the new path.
+        assert_eq!(config_location(Some(&xdg), home), Some(ConfigSource::New(new.clone())));
+        // Only the old one.
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "").unwrap();
+        assert_eq!(config_location(Some(&xdg), home), Some(ConfigSource::Old { old: old.clone(), new: new.clone() }));
+        // Both: the new one wins.
+        std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+        std::fs::write(&new, "").unwrap();
+        assert_eq!(config_location(Some(&xdg), home), Some(ConfigSource::New(new)));
+        std::fs::remove_dir_all(xdg).unwrap();
+    }
+
+    #[test]
+    fn config_location_without_xdg_uses_dot_config_under_home() {
+        let home = scratch("loc-home");
+        let want = home.join(".config").join("kpilot").join("config.toml");
+        assert_eq!(config_location(None, &home), Some(ConfigSource::New(want)));
+        // A relative XDG_CONFIG_HOME is ignored, as is a relative HOME.
+        assert_eq!(config_location(Some(Path::new("rel")), &home), config_location(None, &home));
+        assert_eq!(config_location(None, Path::new("rel")), None);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn loading_from_the_old_location_warns_once_and_names_both_paths() {
+        let dir = scratch("old-load");
+        let old = dir.join("k9s-rs").join("config.toml");
+        let new = dir.join("kpilot").join("config.toml");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "skin = \"dark\"\n").unwrap();
+        let src = config_location(Some(&dir), Path::new("/h")).unwrap();
+        assert_eq!(src.path(), old.as_path(), "saves go back to the old file");
+        let (c, w) = load_source(Some(src), false).unwrap();
+        assert_eq!(c.skin, Some(Skin::Dark));
+        assert_eq!(w, [format!("config read from {}; move it to {}", old.display(), new.display())]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn env_fallback_prefers_the_new_name() {
+        let vars = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+        };
+        assert_eq!(lookup_with_fallback(vars(&[("N", "1")]), "N", "O"), Some("1".into()));
+        assert_eq!(lookup_with_fallback(vars(&[("O", "2")]), "N", "O"), Some("2".into()));
+        assert_eq!(lookup_with_fallback(vars(&[("N", "1"), ("O", "2")]), "N", "O"), Some("1".into()));
+        assert_eq!(lookup_with_fallback(vars(&[]), "N", "O"), None);
     }
 
     #[test]

@@ -33,17 +33,17 @@ pub struct Args {
     #[arg(long, global = true)]
     pub readonly: bool,
 
-    /// Config file (default: $XDG_CONFIG_HOME/k9s-rs/config.toml, else ~/.config/k9s-rs/config.toml)
+    /// Config file (default: $XDG_CONFIG_HOME/kpilot/config.toml, else ~/.config/kpilot/config.toml; the k9s-rs one if only that exists)
     #[arg(long, value_name = "PATH", global = true)]
     pub config: Option<PathBuf>,
 
-    /// Log file (default: $XDG_STATE_HOME/k9s-rs/k9s-rs.log)
+    /// Log file (default: $XDG_STATE_HOME/kpilot/kpilot.log)
     #[arg(long, value_name = "PATH", global = true)]
     pub log_file: Option<PathBuf>,
 
-    /// Log filter, in tracing's env-filter syntax
-    #[arg(long, env = "K9SRS_LOG", default_value = "info", value_name = "FILTER", global = true)]
-    pub log_level: String,
+    /// Log filter, in tracing's env-filter syntax (default: $KPILOT_LOG, else $K9SRS_LOG, else info)
+    #[arg(long, env = "KPILOT_LOG", value_name = "FILTER", global = true)]
+    pub log_level: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, clap::Subcommand)]

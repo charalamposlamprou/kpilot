@@ -3065,6 +3065,26 @@ fn config_warnings_are_flashed_once() {
 }
 
 #[test]
+fn a_config_read_from_the_old_location_is_flashed_once_at_start() {
+    let dir = std::env::temp_dir().join(format!("kpilot-app-oldcfg-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let old = dir.join("k9s-rs").join("config.toml");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, "").unwrap();
+    let src = crate::config::config_location(Some(&dir), std::path::Path::new("/h")).unwrap();
+    let (_, warnings) = crate::config::load_source(Some(src.clone()), false).unwrap();
+    let mut app = App::connected(FakeCluster::info(), settings(|_| {}), Remembered::default(), StartView::default());
+    app.config_path = Some(src.path().to_path_buf());
+    app.flash_config_warnings(&warnings);
+    let flash = app.flash.as_ref().unwrap();
+    assert_eq!(flash.level, FlashLevel::Warn);
+    let new = dir.join("kpilot").join("config.toml");
+    assert_eq!(flash.text, format!("config read from {}; move it to {}", old.display(), new.display()));
+    assert_eq!(app.config_path.as_deref(), Some(old.as_path()), ":config saves back to the old file");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn a_start_view_can_be_an_alias() {
     let s = settings(|s| {
         s.aliases = vec![("web".into(), "pods shop app=web".into()), ("d".into(), "deployments".into())];
