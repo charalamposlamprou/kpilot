@@ -15,9 +15,9 @@ pub mod xray;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Position, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Clear};
+use ratatui::widgets::{Block, BorderType, Clear};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::overlay::Overlay;
@@ -32,7 +32,8 @@ use crate::feed::WatchHealth;
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let fullscreen = app.fullscreen_now();
     let chrome = u16::from(!app.compact && !fullscreen);
-    let prompt_h = u16::from(app.prompt.is_some());
+    // Only the filter keeps a line of its own; the command prompt is a popup.
+    let prompt_h = u16::from(app.prompt.as_ref().is_some_and(|p| p.kind == PromptKind::Filter));
     let crumbs_h = u16::from(!fullscreen);
     let progress_h = u16::from(!app.in_flight.is_empty());
     let flash_h = u16::from(app.flash.is_some());
@@ -82,7 +83,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             }
         }
     }
-    draw_suggestions(frame, body, app);
+    draw_command_popup(frame, body, app);
     if crumbs_h > 0 {
         draw_crumbs(frame, crumbs, app, side_w > 0);
     }
@@ -426,31 +427,68 @@ fn cut_start(s: &str, cells: usize) -> String {
 
 fn draw_prompt(frame: &mut Frame, area: Rect, app: &App) {
     let Some(p) = &app.prompt else { return };
-    let sigil = if p.kind == PromptKind::Filter { " /" } else { " :" };
-    let mut spans = vec![Span::styled(sigil, theme::key()), Span::styled(p.input.clone(), theme::value())];
-    if p.kind == PromptKind::Command {
-        spans.push(Span::styled(p.ghost(), theme::ghost()));
+    if p.kind != PromptKind::Filter {
+        return;
     }
+    let spans = vec![Span::styled(" /", theme::key()), Span::styled(p.input.clone(), theme::value())];
     frame.render_widget(Line::from(spans), area);
     let x = area.x + 2 + p.input.chars().count() as u16;
     frame.set_cursor_position(Position::new(x.min(area.right().saturating_sub(1)), area.y));
 }
 
-/// The suggestions, in a box over the top rows of `body` (the area under
-/// the prompt line, so never on it or off the screen). It shrinks with the
-/// room: a row each, borders included.
-fn draw_suggestions(frame: &mut Frame, body: Rect, app: &App) {
+/// The command prompt: a box in the middle of `body`, with the rest of
+/// the body dimmed. Rows: border, input, the suggestions, a blank row, the
+/// footer, border. It shrinks with the room and never leaves `body`.
+fn draw_command_popup(frame: &mut Frame, body: Rect, app: &App) {
     let Some(p) = &app.prompt else { return };
-    if p.suggestions.is_empty() || body.height < 3 || body.width < 12 {
+    if p.kind != PromptKind::Command || body.height < 5 || body.width < 12 {
         return;
     }
-    let rows = p.suggestions.len().min(body.height as usize - 2);
-    let width = body.width.min(60);
-    let area = Rect { x: body.x, y: body.y, width, height: rows as u16 + 2 };
+    frame.buffer_mut().set_style(body, Style::new().add_modifier(Modifier::DIM));
+    let width = body.width.saturating_sub(4).clamp(12, 84).min(body.width);
+    let height = (p.suggestions.len() as u16 + 5).min(body.height - 2);
+    let area = overlay::centered(body, width, height);
     frame.render_widget(Clear, area);
-    let block = Block::bordered().border_style(theme::border());
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(theme::focus())
+        .title(Span::styled(" : command ", theme::focus()));
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    // The input row, with the hint on the right when it fits.
+    let ghost = p.ghost();
+    let spans = vec![
+        Span::styled(": ", theme::key()),
+        Span::styled(p.input.clone(), theme::value()),
+        Span::styled(ghost.clone(), theme::ghost()),
+    ];
+    let typed = 2 + p.input.chars().count();
+    let input_row = Rect { height: 1, ..inner };
+    frame.render_widget(Line::from(spans), input_row);
+    let hint = "tab completes";
+    if typed + ghost.chars().count() + hint.len() + 2 <= inner.width as usize {
+        let w = hint.len() as u16;
+        let at = Rect { x: inner.right() - w, width: w, ..input_row };
+        frame.render_widget(Line::styled(hint, theme::sub()), at);
+    }
+    let x = inner.x + typed as u16;
+    frame.set_cursor_position(Position::new(x.min(inner.right().saturating_sub(1)), inner.y));
+    // The footer, with a blank row above it, when there is room.
+    let rows = (inner.height as usize).saturating_sub(3);
+    if inner.height >= 2 {
+        let footer = Line::from(vec![
+            Span::styled("↑↓", theme::key()),
+            Span::styled(" choose  ", theme::sub()),
+            Span::styled("enter", theme::key()),
+            Span::styled(" open  ", theme::sub()),
+            Span::styled("tab", theme::key()),
+            Span::styled(" complete  ", theme::sub()),
+            Span::styled("esc", theme::key()),
+            Span::styled(" close", theme::sub()),
+        ]);
+        frame.render_widget(footer, Rect { y: inner.bottom() - 1, height: 1, ..inner });
+    }
+    let rows = rows.min(p.suggestions.len());
     // Keep the highlight in view when the list is cut short.
     let first = p.pick.map_or(0, |i| (i + 1).saturating_sub(rows));
     for (row, (i, s)) in p.suggestions.iter().enumerate().skip(first).take(rows).enumerate() {
@@ -472,7 +510,7 @@ fn draw_suggestions(frame: &mut Frame, body: Rect, app: &App) {
         let mut spans = left.spans;
         spans.push(Span::styled(" ".repeat(pad), name));
         spans.push(Span::styled(format!("{tag_text} "), tag));
-        let at = Rect { y: inner.y + row as u16, height: 1, ..inner };
+        let at = Rect { y: inner.y + 1 + row as u16, height: 1, ..inner };
         frame.render_widget(Line::from(spans).style(if picked { theme::selected() } else { Style::new() }), at);
     }
 }

@@ -137,6 +137,94 @@ fn all_namespaces_adds_the_namespace_column() {
     insta::assert_snapshot!(render(&mut app));
 }
 
+const POPUP_FOOTER: &str = "↑↓ choose  enter open  tab complete  esc close";
+
+fn screen_lines(screen: &str) -> Vec<String> {
+    screen.lines().map(|l| l.trim_matches('"').to_owned()).collect()
+}
+
+#[test]
+fn command_popup_is_centred_with_input_and_footer() {
+    let mut app = app("shop", false);
+    keys(&mut app, ":po");
+    let screen = render_at(&mut app, 120, 30);
+    let lines = screen_lines(&screen);
+    let top =
+        lines.iter().position(|l| l.contains("╭") && l.contains(" : command ")).unwrap_or_else(|| panic!("{screen}"));
+    let left = lines[top].chars().position(|c| c == '╭').unwrap();
+    let right = lines[top].chars().count() - 1 - lines[top].chars().rev().position(|c| c == '╮').unwrap();
+    // Centred: as much room on the left as on the right.
+    assert_eq!(left, 120 - 1 - right, "{screen}");
+    let box_w = right - left + 1;
+    assert_eq!(box_w, 84, "{screen}");
+    let bottom = (top + 1..lines.len()).find(|&i| lines[i].contains('╰')).unwrap_or_else(|| panic!("{screen}"));
+    let inside = |i: usize| -> String { lines[i].chars().skip(left + 1).take(box_w - 2).collect::<String>() };
+    assert!(inside(top + 1).starts_with(": po"), "{screen}");
+    assert!(inside(top + 1).trim_end().ends_with("tab completes"), "{screen}");
+    assert_eq!(inside(bottom - 1).trim(), POPUP_FOOTER, "{screen}");
+    assert!(inside(bottom - 2).trim().is_empty(), "a blank row above the footer: {screen}");
+    assert!(inside(top + 2).contains("▸") || inside(top + 2).contains("po"), "{screen}");
+    // The vertical middle of the body, give or take the chrome.
+    assert!(top > 3 && bottom < 27, "{screen}");
+    // No top prompt line for a command.
+    assert!(!lines[1].starts_with(" :po"), "{screen}");
+}
+
+#[test]
+fn cells_under_the_popup_are_dimmed() {
+    let mut app = app("shop", false);
+    pods(&mut app, &[("shop", "web-1", 45), ("shop", "api-7f9c", 3 * 86400)]);
+    keys(&mut app, ":po");
+    let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    term.draw(|f| draw(f, &mut app)).unwrap();
+    let buf = term.backend().buffer();
+    let row = |y: u16| -> String { (0..120).map(|x| buf[(x, y)].symbol()).collect() };
+    let top = (0..30).find(|&y| row(y).contains(" : command ")).unwrap();
+    let left = row(top).chars().position(|c| c == '╭').unwrap() as u16;
+    assert!(!buf[(left, top + 1)].modifier.contains(Modifier::DIM), "the popup itself is not dimmed");
+    assert!(buf[(left - 1, top + 1)].modifier.contains(Modifier::DIM), "the body beside it is");
+    assert!(buf[(0, 4)].modifier.contains(Modifier::DIM) || buf[(0, 5)].modifier.contains(Modifier::DIM));
+    assert!(!buf[(0, 0)].modifier.contains(Modifier::DIM), "the header is not");
+    assert!(!buf[(0, 29)].modifier.contains(Modifier::DIM), "the key grid is not");
+}
+
+#[test]
+fn the_cursor_sits_after_the_input_in_the_popup() {
+    let mut app = app("shop", false);
+    keys(&mut app, ":po");
+    let mut term = Terminal::new(TestBackend::new(120, 30)).unwrap();
+    term.draw(|f| draw(f, &mut app)).unwrap();
+    let at = term.get_cursor_position().unwrap();
+    let buf = term.backend().buffer();
+    let row: String = (0..120).map(|x| buf[(x, at.y)].symbol()).collect();
+    let start = row.chars().position(|c| c == ':').unwrap() as u16;
+    assert_eq!(at.x, start + 2 + 2, "after `: po`: {row}");
+    assert!(row.contains("│: po"), "{row}");
+}
+
+#[test]
+fn at_80x24_three_suggestions_show() {
+    let mut app = app("shop", false);
+    keys(&mut app, ":s");
+    let screen = render_at(&mut app, 80, 24);
+    let want = app.prompt.as_ref().unwrap().suggestions.len();
+    assert!(want >= 3, "{screen}");
+    let lines = screen_lines(&screen);
+    let top = lines.iter().position(|l| l.contains(" : command ")).unwrap();
+    let bottom = (top..lines.len()).find(|&i| lines[i].contains('╰')).unwrap();
+    assert!(bottom - top - 5 >= 3, "rows for suggestions: {screen}");
+}
+
+#[test]
+fn the_filter_prompt_keeps_its_top_line() {
+    let mut app = app("shop", false);
+    keys(&mut app, "/we");
+    let screen = render_at(&mut app, 120, 30);
+    let lines = screen_lines(&screen);
+    assert!(lines[1].starts_with(" /we"), "{screen}");
+    assert!(!screen.contains(" : command "), "{screen}");
+}
+
 #[test]
 fn prompt_with_completion() {
     let mut app = app("shop", false);
@@ -164,11 +252,15 @@ fn the_ghost_is_dim_and_the_typed_text_is_not() {
     let mut term = Terminal::new(TestBackend::new(60, 10)).unwrap();
     term.draw(|f| draw(f, &mut app)).unwrap();
     let buf = term.backend().buffer();
-    let line: String = (0..60).map(|x| buf[(x, 1)].symbol()).collect();
-    let at = line.find("dep").expect("the prompt is on row 1") as u16;
-    assert!(line.contains(":deployments"), "{line}");
-    assert_eq!(buf[(at + 3, 1)].fg, theme::ghost().fg.unwrap());
-    assert_ne!(buf[(at, 1)].fg, buf[(at + 3, 1)].fg);
+    let row = |y: u16| -> String { (0..60).map(|x| buf[(x, y)].symbol()).collect() };
+    let y = (0..10).find(|&y| row(y).contains(": dep")).expect("the input row is in the popup");
+    let line = row(y);
+    let at =
+        line.chars().take_while(|_| true).collect::<Vec<_>>().windows(3).position(|w| w == ['d', 'e', 'p']).unwrap()
+            as u16;
+    assert!(line.contains(": deployments"), "{line}");
+    assert_eq!(buf[(at + 3, y)].fg, theme::ghost().fg.unwrap());
+    assert_ne!(buf[(at, y)].fg, buf[(at + 3, y)].fg);
 }
 
 #[test]
@@ -188,9 +280,20 @@ fn prompt_list_shrinks_and_never_leaves_its_place() {
         let lines: Vec<&str> = screen.lines().map(|l| l.trim_matches('"')).collect();
         assert_eq!(lines.len(), h as usize, "{w}x{h}");
         assert!(lines.iter().all(|l| l.chars().count() == w as usize), "{w}x{h}: {screen}");
-        let prompt = lines.iter().position(|l| l.starts_with(" :s")).unwrap_or_else(|| panic!("{w}x{h}: {screen}"));
-        // The greyed rest of the top match may follow, but no box covers the line.
-        assert!(!lines[prompt].contains(['│', '┌']), "the prompt line is not covered at {w}x{h}: {screen}");
+        // The popup stays inside the screen and shrinks with the room; where
+        // the body is too small for a box, there is none and nothing breaks.
+        let top = lines.iter().position(|l| l.contains('╭') && l.contains(" : command "));
+        if let Some(top) = top {
+            let bottom =
+                (top..lines.len()).find(|&i| lines[i].contains('╰')).unwrap_or_else(|| panic!("{w}x{h}: {screen}"));
+            assert!(bottom - top < h as usize - 2, "{w}x{h}: {screen}");
+            assert!(lines[top + 1].contains(": s"), "the input stays in the box at {w}x{h}: {screen}");
+            let l = lines[top].chars().position(|c| c == '╭').unwrap();
+            let r = lines[top].chars().count() - 1 - lines[top].chars().rev().position(|c| c == '╮').unwrap();
+            assert!(l < r && r < w as usize, "{w}x{h}: {screen}");
+        } else {
+            assert!(w < 16 || h < 10, "a popup fits at {w}x{h}: {screen}");
+        }
     }
 }
 
