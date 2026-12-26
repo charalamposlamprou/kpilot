@@ -1569,7 +1569,7 @@ fn pod_and_service_tables_offer_port_forward_even_read_only() {
         assert!(hints.contains(" F  forward"), "{hints}");
         keys(&mut app, ":deploy\n");
         let hints = grid(&render_at(&mut app, 240, 6));
-        assert!(!hints.contains("<F>"), "{hints}");
+        assert!(!hints.contains(" F  forward"), "{hints}");
     }
 }
 
@@ -1757,7 +1757,7 @@ fn fullscreen_yaml_is_the_document_alone() {
     assert!(normal.contains(" F  fullscreen"), "{normal}");
     keys(&mut app, "F");
     let screen = render(&mut app);
-    assert!(!screen.contains(" dev ") && !screen.contains("<esc>") && !screen.contains(" › "), "{screen}");
+    assert!(!screen.contains(" dev ") && !screen.contains(" esc  ") && !screen.contains(" › "), "{screen}");
     insta::assert_snapshot!(screen);
     press(&mut app, KeyCode::Esc);
     assert_eq!(render(&mut app), normal);
@@ -2350,7 +2350,7 @@ fn optional_columns_hidden_to_fit_count_as_hidden_and_arrow_right_reaches_node()
     // `/` and enter outrank it: at 80 columns the grid has no room, and
     // the title's › says so…
     let bar = grid(&out);
-    assert!(bar.contains(" /  filter") && bar.contains(" enter  open") && !bar.contains("<→>"), "{out}");
+    assert!(bar.contains(" /  filter") && bar.contains(" enter  open") && !bar.contains(" →  "), "{out}");
     insta::assert_snapshot!(out);
     // …while at 120 the grid has it, after `/` and `^z`.
     let wide = render_at(&mut app, 120, 24);
@@ -2424,7 +2424,7 @@ fn a_refused_table_offers_no_row_keys() {
         assert!(!hints.contains(key), "{key}: {hints}");
     }
     assert!(hints.contains("<:> command") && hints.contains("<?> help") && hints.contains("<q> quit"), "{hints}");
-    assert!(!out.lines().last().unwrap().contains("<enter>"), "{out}");
+    assert!(!out.lines().last().unwrap().contains(" enter  "), "{out}");
 }
 
 #[test]
@@ -3259,7 +3259,7 @@ fn the_whats_new_view_shows_the_notes_and_offers_no_edit() {
     assert!(screen.contains("what's new"), "{screen}");
     assert!(screen.contains("v0.38.0 — See what changed outside git (current)"), "{screen}");
     let hints = grid(&render_at(&mut app, 160, 24));
-    assert!(!hints.contains("<e>"), "{hints}");
+    assert!(!hints.contains(" e  "), "{hints}");
     insta::assert_snapshot!(screen);
 }
 
@@ -3630,7 +3630,7 @@ fn compact_mode_hides_both_rows_of_the_grid() {
     let before = render_at(&mut app, 120, 12);
     press_mod(&mut app, KeyCode::Char('e'), KeyModifiers::CONTROL);
     let screen = render_at(&mut app, 120, 12);
-    assert!(!screen.contains("<?>") && !screen.contains("v10.10.10") && !screen.contains(" enter  open"), "{screen}");
+    assert!(!screen.contains(" ?  ") && !screen.contains("v10.10.10") && !screen.contains(" enter  open"), "{screen}");
     assert!(screen.lines().last().unwrap().contains("pods(shop)"), "the breadcrumb is the last line: {screen}");
     press_mod(&mut app, KeyCode::Char('e'), KeyModifiers::CONTROL);
     assert_eq!(render_at(&mut app, 120, 12), before);
@@ -3870,7 +3870,7 @@ fn an_overlay_hides_the_grid_but_the_version() {
     assert_eq!(bottom_row.trim(), "kpilot v10.10.10", "{bottom_row}");
     for y in [22, 23] {
         let line = buf_line(&buf, y);
-        assert!(!line.contains(" e  edit") && !line.contains("<^d>"), "{line}");
+        assert!(!line.contains(" e  edit") && !line.contains(" ^d  "), "{line}");
     }
     press(&mut app, KeyCode::Esc);
     assert!(app.overlay.is_none());
@@ -4384,7 +4384,10 @@ fn json_lines_are_pretty_printed_with_the_level_coloured() {
     let mut app =
         json_logs(&[JSON_ERR, r#"{"lvl":"warn","message":"slow","dur":1.5}"#, r#"{"severity":"info","msg":"ok"}"#]);
     let raw = render(&mut app);
-    assert!(raw.contains(r#""level":"error""#) && !raw.contains("ERROR"), "off by default: {raw}");
+    // The log body only: the key bar below it may offer `J json`.
+    let body: Vec<&str> = raw.lines().rev().skip(2).collect();
+    let body = body.join("\n");
+    assert!(body.contains(r#""level":"error""#) && !body.contains("json"), "off by default: {raw}");
     keys(&mut app, "J");
     let screen = render(&mut app);
     assert!(screen.contains("ERROR boom user=a n=3"), "{screen}");
@@ -4737,7 +4740,7 @@ fn no_key_logs_in_whatever_fails() {
     });
     for width in [100, 60] {
         let screen = render_at(&mut a, width, 10);
-        assert!(!screen.contains("<L>") && !screen.contains("log in"), "{screen}");
+        assert!(!screen.contains(" L  ") && !screen.contains("log in"), "{screen}");
     }
     assert!(help_for(&a).iter().all(|(k, w)| *k != "L" && !w.contains("log in")));
 }
@@ -6148,5 +6151,22 @@ fn key_chips_at_80_columns_still_show_help_and_quit() {
         let bottom: String = out.lines().rev().take(2).collect::<Vec<_>>().join("\n");
         assert!(bottom.contains(" ?  "), "{bottom}");
         assert!(bottom.contains(" q  quit"), "{bottom}");
+    });
+}
+
+#[test]
+fn without_chips_the_one_line_bar_draws_write_hints_like_any_other() {
+    theme::with(theme::Palette::high_contrast(), || {
+        let line = hint_line(vec![hint("l", "logs", HIGH), write("^d", "delete", HIGH)]);
+        let styles: Vec<_> = line.spans.iter().map(|s| (s.content.to_string(), s.style)).collect();
+        assert_eq!(
+            styles,
+            [
+                (" <l>".to_string(), theme::key()),
+                (" logs ".to_string(), theme::label()),
+                (" <^d>".to_string(), theme::key()),
+                (" delete ".to_string(), theme::label()),
+            ]
+        );
     });
 }

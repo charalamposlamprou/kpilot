@@ -1291,10 +1291,17 @@ fn grid_lines(g: &KeyGrid, width: usize, version: &Line<'static>) -> [Line<'stat
 /// " <key> what " after another, as the one-line bar draws them.
 fn hint_line(hints: Vec<Hint>) -> Line<'static> {
     let mut spans = Vec::with_capacity(hints.len() * 2);
+    let chips = theme::current().chip_bg.is_some();
     for h in hints {
-        spans.push(Span::raw(" "));
-        spans.extend(h.spans());
-        spans.push(Span::raw(" "));
+        if chips {
+            spans.push(Span::raw(" "));
+            spans.extend(h.spans());
+            spans.push(Span::raw(" "));
+        } else {
+            // Without chips, as ever: write hints are not recoloured here.
+            spans.push(Span::styled(format!(" <{}>", h.key), theme::key()));
+            spans.push(Span::styled(format!(" {} ", h.what), theme::label()));
+        }
     }
     Line::from(spans)
 }
