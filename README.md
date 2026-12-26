@@ -707,7 +707,7 @@ key is only a warning, shown once at startup.
 effect with where each comes from. `e` there opens the file in
 `$KUBE_EDITOR`, `$EDITOR` or `vi` (a missing file starts as a commented
 example of every key, and its directory is made when you save). A file that
-still starts with the help comments an older kpilot wrote, unedited, opens with
+still starts with the help comments an older version wrote, unedited, opens with
 the current help in their place and the rest as it was, and saving it flashes
 `config saved; its help comments were updated` (quitting without writing,
 say `:x` on an unmodified buffer, leaves the file and its old help as they
@@ -735,7 +735,8 @@ settings.
 default_namespace = "shop"     # where to start (-n / -A still win)
 default_view = "deployments"   # what to open (a positional RESOURCE still wins)
 readonly = false               # --readonly always wins
-skin = "auto"                  # auto | dark | light | high-contrast
+skin = "auto"                  # auto | dark | light | high-contrast | classic
+sidebar = "auto"               # auto (from 150 columns) | always (from 100) | never
 update_check = true            # look for a newer release once a day
 helm_values = "secrets"        # what a Helm values view hides until x: secrets | strings | all
 pvc_browser_image = "busybox:1.36"  # the PVC browser's helper pod image
@@ -850,9 +851,22 @@ name is typed (for marked rows, their count); edit and shell, which otherwise
 don't ask, get that dialog too. Rules only add caution: with none matching,
 everything works as above, and read-only mode still refuses first.
 
+### Look
+
+kpilot's look follows the Figma direction "Modern Terminal"
+([design](https://www.figma.com/design/0h6OlIwoYizQsuo9wG8cjI?node-id=2-2)): a
+top bar, a rounded main panel with its position and failing count on the
+right, key hints as chips, health glyphs in tables, and a centred `:` popup.
+The skins are `auto`, `dark`, `light`, `high-contrast` and `classic`, the old
+colours (see [Skins](#skins)). A 30-column sidebar lists the context, the
+resource kinds and the namespaces: `sidebar = "auto"` (the default) shows it at
+150 columns or more, `"always"` at 100 or more, `"never"` not at all, and it
+is hidden in compact and fullscreen. `sidebar` is a top-level setting.
+
 ### Skins
 
-`skin = "auto"` (the default), `"dark"`, `"light"` or `"high-contrast"`, at
+`skin = "auto"` (the default), `"dark"`, `"light"`, `"high-contrast"` or
+`"classic"` (the colours before the Modern Terminal look), at
 the top of the config file or in a `[[context]]` section; a context's skin
 applies whenever you switch to it. `auto` asks the terminal for its
 background color (OSC 11) once at startup and uses `dark` when it doesn't
