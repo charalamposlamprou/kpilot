@@ -1,21 +1,5 @@
 # Changelog
 
-## v0.52.0 — k9s-rs is now kpilot, with a new look
-- k9s-rs is renamed kpilot: the binary, the crate, the repository (`charalamposlamprou/kpilot`; GitHub redirects the old address), the Homebrew formula and the release assets (`kpilot-<target>.tar.xz`, `kpilot-installer.sh`). The keys and the views work as before.
-- A new look, "Modern Terminal": a darker default palette, a top bar with a ` kpilot ` chip, the context and `ns <namespace>`, and a rounded accent border around the main panel with its position on the right (`2 of 12 · 1 failing`). Table headers get a rule under them, STATUS starts with a glyph (`●` ok, `◐` warning, `✗` failing, `✓` done), and the cursor row has a `▍` bar. The key bar shows each key as a chip.
-- `skin = "classic"` keeps the old colours. `auto`, `dark`, `light` and `high-contrast` use the new palette.
-- A sidebar with the context, the resource kinds (counts show for loaded, unfiltered tables of the current namespace) and your namespaces. `sidebar = "auto"` (the default) shows it from 150 columns, `"always"` from 100, `"never"` not at all; it is never shown in compact or fullscreen.
-- `:` opens a centred popup, with the screen behind it dimmed, instead of the list at the top left. A terminal too small for it keeps the one-line prompt; `/` is unchanged.
-- Pulses: each tile has its own border, and warnings start with `▲`. When the warnings wouldn't fit, the tiles drop their borders.
-- Logs: with more than one container a tab row names each of them and `all containers` (`c` for the next), the title shows `● following` while following and the error and warning counts when above zero, counted over the lines held, and ERROR lines have a tinted background.
-- Config: kpilot reads `kpilot/config.toml` under `$XDG_CONFIG_HOME`. If only the old `k9s-rs/config.toml` exists it is still read from there, and a one-time notice says so: `config read from <old path>; move it to <new path>`. The file is not moved for you.
-- State: `state.toml` and `update.toml` now live in `$XDG_STATE_HOME/kpilot/`; the old ones are moved there once, so your remembered namespaces and update check carry over. The log is `kpilot/kpilot.log`.
-- Environment: `KPILOT_LOG` and `KPILOT_NO_UPDATE_CHECK` replace `K9SRS_LOG` and `K9SRS_NO_UPDATE_CHECK`; the old names are still honoured when the new ones are unset.
-- Homebrew: `brew upgrade` moves an installed k9s-rs to kpilot, through the formula rename in the tap. Or `brew install kpilot`.
-- Shell completion: regenerate it with `kpilot completion <shell>`; the old script completes `k9s-rs`. `alias k9s-rs=kpilot` keeps the old habit.
-- Renamed with it: the PVC browser helper pod is `kpilot-browse-*` (label `app.kubernetes.io/managed-by=kpilot`), kubeconfig backups are `<file>.kpilot-<time>.bak`, and a failed config save leaves `config.toml.kpilot-failed`.
-- Left untouched, and safe to delete: old kubeconfig backups (`*.k9s-rs-*.bak`) and the old discovery cache directory (`$XDG_CACHE_HOME/k9s-rs/`).
-
 ## v0.51.1 — Exit when the terminal goes away; signals quit even without one
 - Closing the terminal tab (or losing an ssh/tmux pane) while k9s-rs runs now makes it exit at once. Before, it could keep running in the background at 100% CPU forever, ignoring SIGHUP and SIGTERM.
 - SIGTERM and SIGHUP quit k9s-rs within a fraction of a second even when the terminal is already gone (exit 143 / 129; `:q` still exits 0).
