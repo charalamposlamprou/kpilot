@@ -8,6 +8,8 @@ pub mod fake;
 pub mod kube;
 pub mod kubeconfig_edit;
 
+use std::collections::BTreeMap;
+
 use ::kube::core::DynamicObject;
 use async_trait::async_trait;
 use futures::stream::BoxStream;
@@ -190,6 +192,15 @@ pub enum WatchEvent {
     Forbidden(String),
 }
 
+/// What a watch on the cluster's CRDs says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CrdWatch {
+    /// All of them after a change: full name to generation.
+    Crds(BTreeMap<String, i64>),
+    /// They may not be listed or watched.
+    Forbidden,
+}
+
 /// What `usage` measures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UsageKind {
@@ -246,6 +257,12 @@ pub trait Cluster: Send + Sync + 'static {
 
     /// Every resource kind the server serves, CRDs included.
     async fn discover(&self) -> Result<Vec<ResourceKind>, ClusterError>;
+
+    /// The cluster's CRDs by name, at first and after each change; errors
+    /// other than a refusal are retried without a word.
+    fn watch_crds(&self) -> BoxStream<'static, CrdWatch> {
+        Box::pin(futures::stream::pending())
+    }
 
     /// The kubeconfig's contexts; `server` may be empty.
     fn contexts(&self) -> Vec<ClusterInfo>;

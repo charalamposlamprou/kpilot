@@ -247,6 +247,9 @@ pub enum AppEvent {
         kinds: Vec<ResourceKind>,
         fresh: bool,
     },
+    /// The CRDs may not be watched, so new ones go unnoticed: a name that
+    /// isn't known is worth asking the cluster about.
+    CrdsUnwatched,
     /// `quiet`: a cached registry is serving completion, so don't flash.
     DiscoveryFailed {
         error: String,
@@ -1075,6 +1078,11 @@ pub struct App {
     pub start_view: StartView,
     /// A start resource discovery hasn't (yet) told us about.
     pending_start: Option<String>,
+    /// See [`AppEvent::CrdsUnwatched`].
+    crds_unwatched: bool,
+    /// A command whose resource isn't known, and that name: run once
+    /// discovery has been asked again.
+    pending_line: Option<(String, String)>,
     /// Set by a picker start: the next `ContextSwitched` is the first
     /// connection and gets `start_view`.
     first_context: bool,
@@ -1156,6 +1164,8 @@ impl App {
             namespace_cache: NamespaceCache::default(),
             start_view: StartView::default(),
             pending_start: None,
+            crds_unwatched: false,
+            pending_line: None,
             first_context: false,
             last_namespace: namespace.clone(),
             saved: (Vec::new(), String::new()),
@@ -1575,6 +1585,14 @@ impl App {
                         self.flash_error(format!("unknown resource {name:?}"));
                     }
                 }
+                if fresh && let Some((line, name)) = self.pending_line.take() {
+                    self.finish_action(DISCOVERY_WAIT);
+                    if self.registry.lookup(&name).is_some() {
+                        effects.extend(self.run_line(&line, true).0);
+                    } else {
+                        self.flash_error(format!("unknown resource {name:?}"));
+                    }
+                }
                 // A pulses view opened before discovery gets the kinds it found.
                 effects.extend(self.sync_pulse_tiles());
                 let args = self.prompt_args();
@@ -1589,11 +1607,16 @@ impl App {
                 self.dirty = true;
                 return effects;
             }
+            AppEvent::CrdsUnwatched => self.crds_unwatched = true,
             AppEvent::DiscoveryFailed { error, quiet } => {
                 // Nothing will resolve the start resource now, cached
                 // registry or not.
                 let effects =
                     if self.pending_start.take().is_some() { self.open_pending_start("pods") } else { Vec::new() };
+                if let Some((_, name)) = self.pending_line.take() {
+                    self.finish_action(DISCOVERY_WAIT);
+                    self.flash_error(format!("unknown resource {name:?}"));
+                }
                 if !quiet {
                     self.flash_error(format!("discovery failed: {error}"));
                 }
@@ -3913,6 +3936,13 @@ impl App {
             Ok(Some(Command::Resource { .. })) if self.server_version == ServerVersion::NoContext => {
                 self.flash_error("pick a context first");
                 (Vec::new(), false)
+            }
+            Ok(Some(Command::Resource { name, .. }))
+                if record && self.crds_unwatched && self.registry.lookup(&name).is_none() =>
+            {
+                self.start_action(DISCOVERY_WAIT, waiting_text(&name));
+                self.pending_line = Some((input.to_owned(), name));
+                (vec![Effect::Discover], false)
             }
             Ok(Some(Command::Resource { name, namespace, filter, labels })) => {
                 let implicit_ns = namespace.is_none() && self.registry.lookup(&name).is_some_and(|k| k.namespaced);

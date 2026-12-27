@@ -1,5 +1,6 @@
 //! [`Cluster`] backed by a real API server.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,13 +18,13 @@ use kube::api::{
 };
 use kube::client::ClientBuilder;
 use kube::config::{Config, KubeConfigOptions, Kubeconfig, NamedContext};
-use kube::core::DynamicObject;
 use kube::core::discovery::v2::APIGroupDiscovery;
+use kube::core::{DynamicObject, PartialObjectMeta};
 use kube::runtime::{WatchStreamExt, watcher};
 use kube::{Api, Client};
 
 use super::{
-    AsyncReadWrite, Cluster, ClusterError, ClusterInfo, KubeconfigNow, LogOpts, LogTarget, Usage, UsageKind,
+    AsyncReadWrite, Cluster, ClusterError, ClusterInfo, CrdWatch, KubeconfigNow, LogOpts, LogTarget, Usage, UsageKind,
     WatchEvent, WatchParams, error_chain,
 };
 use crate::cluster::exec::{self, Breaker, ExecFailure};
@@ -809,6 +810,13 @@ impl Cluster for KubeCluster {
         }))
     }
 
+    fn watch_crds(&self) -> BoxStream<'static, CrdWatch> {
+        // Metadata only: a schema can run to a megabyte.
+        let api: Api<PartialObjectMeta<CustomResourceDefinition>> = Api::all(self.client.clone());
+        let config = watcher::Config::default().page_size(super::LIST_PAGE);
+        crd_changes(watcher(api, config).backoff(watch_backoff()))
+    }
+
     fn watch(&self, kind: &ResourceKind, params: &WatchParams) -> BoxStream<'static, WatchEvent> {
         let api = self.dynamic_api(kind, params.namespace.as_deref());
         let mut config = watcher::Config::default().page_size(super::LIST_PAGE);
@@ -830,6 +838,46 @@ impl Cluster for KubeCluster {
             })
             .boxed()
     }
+}
+
+/// Folds a watch on CRDs' metadata into the whole list after each change:
+/// nothing while a list is being read, or for an error that will be retried.
+fn crd_changes(
+    events: impl futures::Stream<Item = Result<watcher::Event<PartialObjectMeta<CustomResourceDefinition>>, watcher::Error>>
+    + Send
+    + 'static,
+) -> BoxStream<'static, CrdWatch> {
+    let mut all = BTreeMap::new();
+    let entry = |o: PartialObjectMeta<CustomResourceDefinition>| {
+        (o.metadata.name.unwrap_or_default(), o.metadata.generation.unwrap_or_default())
+    };
+    let changes = events.filter_map(move |event| {
+        let change = match event {
+            Ok(watcher::Event::Init) => {
+                all.clear();
+                None
+            }
+            Ok(watcher::Event::InitApply(o)) => {
+                all.extend([entry(o)]);
+                None
+            }
+            Ok(watcher::Event::InitDone) => Some(CrdWatch::Crds(all.clone())),
+            Ok(watcher::Event::Apply(o)) => {
+                all.extend([entry(o)]);
+                Some(CrdWatch::Crds(all.clone()))
+            }
+            Ok(watcher::Event::Delete(o)) => {
+                all.remove(&entry(o).0);
+                Some(CrdWatch::Crds(all.clone()))
+            }
+            Err(e) => match watch_error(&e) {
+                WatchEvent::Forbidden(_) => Some(CrdWatch::Forbidden),
+                _ => None,
+            },
+        };
+        future::ready(change)
+    });
+    changes.boxed()
 }
 
 /// A watch failure: the server's refusal (403) apart from everything else.

@@ -11,7 +11,7 @@ use kube::core::DynamicObject;
 use tokio::sync::broadcast;
 
 use super::{
-    AsyncReadWrite, Cluster, ClusterError, ClusterInfo, KubeconfigNow, LogOpts, LogTarget, Usage, UsageKind,
+    AsyncReadWrite, Cluster, ClusterError, ClusterInfo, CrdWatch, KubeconfigNow, LogOpts, LogTarget, Usage, UsageKind,
     WatchEvent, WatchParams,
 };
 use crate::model::access::{Answer, Check};
@@ -35,6 +35,12 @@ pub struct FakeCluster {
     /// Answers handed out first, one per `server_version()` call.
     pub version_script: Mutex<VecDeque<Result<String, String>>>,
     pub kinds: Vec<ResourceKind>,
+    /// Answers of `discover()` handed out first, one per call.
+    pub kinds_script: Mutex<VecDeque<Vec<ResourceKind>>>,
+    /// How often `discover()` was called.
+    pub discoveries: Mutex<usize>,
+    /// What `watch_crds()` says; without one it says nothing.
+    pub crd_script: Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<CrdWatch>>>,
     /// By `plural.group`.
     pub printer_columns: HashMap<String, Vec<PrinterColumn>>,
     /// Log lines by "namespace/pod/container".
@@ -187,6 +193,9 @@ impl FakeCluster {
             get_gone: Vec::new(),
             list_failing: Vec::new(),
             metadata_lists: Mutex::default(),
+            kinds_script: Mutex::default(),
+            discoveries: Mutex::default(),
+            crd_script: Mutex::default(),
             list_calls: Mutex::default(),
             list_hanging: Vec::new(),
             evict_throttled: Vec::new(),
@@ -449,7 +458,15 @@ impl Cluster for FakeCluster {
     }
 
     async fn discover(&self) -> Result<Vec<ResourceKind>, ClusterError> {
-        Ok(self.kinds.clone())
+        *self.discoveries.lock().unwrap() += 1;
+        Ok(self.kinds_script.lock().unwrap().pop_front().unwrap_or_else(|| self.kinds.clone()))
+    }
+
+    fn watch_crds(&self) -> BoxStream<'static, CrdWatch> {
+        match self.crd_script.lock().unwrap().take() {
+            Some(rx) => stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|e| (e, rx)) }).boxed(),
+            None => stream::pending().boxed(),
+        }
     }
 
     fn contexts(&self) -> Vec<ClusterInfo> {
