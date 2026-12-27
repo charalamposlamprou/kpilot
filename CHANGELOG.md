@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.55.0 — esc goes back after a : command
+- `esc` goes back after a `:` command: it did nothing there, as the command threw the previous view away. Now it opens that view again, with its namespace, filter, labels, faults and sort, one view per press. If you had opened something from a table, it goes back to that table. It never leads to another context.
+
 ## v0.54.1 — kpilot pulses opens Pulses
 - `kpilot pulses` opens the cluster's health screen directly (`-A` for all namespaces), and `default_view = "pulses"` in the config file starts there every time. `esc` goes to the pods.
 
