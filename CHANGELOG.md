@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.56.0 — The sidebar lists custom resources
+- The sidebar lists the custom resources (CRDs) your cluster serves, below the common kinds, with the open one highlighted and counted. When they don't all fit, those you opened last come first, and the last line says how many more `:crd` lists.
+- A custom resource named like a built-in one (Knative's `services`) no longer highlights the built-in one in the sidebar.
+
 ## v0.55.0 — esc goes back after a : command
 - `esc` goes back after a `:` command: it did nothing there, as the command threw the previous view away. Now it opens that view again, with its namespace, filter, labels, faults and sort, one view per press. If you had opened something from a table, it goes back to that table. It never leads to another context.
 
