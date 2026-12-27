@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.57.0 — New CRDs appear while kpilot runs
+- A CRD added to the cluster (or deleted) while kpilot runs shows in the sidebar and in `:` a moment later, without a restart. If you may not watch CRDs, kpilot asks the cluster again when you type a name it doesn't know.
+
 ## v0.56.0 — The sidebar lists custom resources
 - The sidebar lists the custom resources (CRDs) your cluster serves, below the common kinds, with the open one highlighted and counted. When they don't all fit, those you opened last come first, and the last line says how many more `:crd` lists.
 - A custom resource named like a built-in one (Knative's `services`) no longer highlights the built-in one in the sidebar.
