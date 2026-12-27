@@ -969,7 +969,7 @@ fn elapsed_text(d: Duration) -> String {
 /// What the command line asked to open first.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StartView {
-    /// Any resource name or alias; `None` is pods.
+    /// Any resource name or alias, or `pulses`; `None` is pods.
     pub resource: Option<String>,
     /// `-n`; applied to the first context picked from a picker start.
     pub namespace: Option<String>,
@@ -1308,6 +1308,10 @@ impl App {
             }
         } else if self.registry.lookup(&name).is_some() {
             effects.extend(self.open_start(&name));
+        } else if matches!(name.to_lowercase().as_str(), "pulses" | "pulse") {
+            // On top of pods, so that `esc` leads somewhere.
+            effects.extend(self.open_start("pods"));
+            effects.extend(self.open_pulses());
         } else {
             // A CRD's name: discovery may know it. Pending, so a spinner.
             self.start_action(DISCOVERY_WAIT, waiting_text(&name));
@@ -5102,7 +5106,8 @@ impl App {
         self.contexts = contexts;
         self.flash_info(format!("switched to {}", self.info.context));
         effects.extend(self.start());
-        if pulses {
+        // Unless that is what the start view was.
+        if pulses && !matches!(self.views.last(), Some(View::Pulses(_))) {
             effects.extend(self.open_pulses());
         }
         effects.push(Effect::SetSkin(self.settings.skin));

@@ -9,7 +9,7 @@ pub struct Args {
     #[command(subcommand)]
     pub command: Option<Sub>,
 
-    /// The view to open, any resource name or alias, e.g. `deploy`
+    /// The view to open: any resource name or alias, e.g. `deploy`, or `pulses`
     #[arg(value_name = "RESOURCE")]
     pub resource: Option<String>,
 

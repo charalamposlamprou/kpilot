@@ -9200,6 +9200,35 @@ mod pulses_view {
     }
 
     #[test]
+    fn pulses_can_be_the_start_view() {
+        for (name, all, title) in [("pulses", false, "pulses(shop)"), ("Pulse", true, "pulses(all)")] {
+            let (mut app, _) = started(Some(name), all);
+            assert_eq!(view(&app).title(), title);
+            assert!(app.flash.is_none() && app.waiting_for().is_none());
+            // Over pods, so esc has somewhere to go.
+            assert_eq!(app.views.len(), 2);
+            app.update(key(KeyCode::Esc));
+            assert_eq!(top_table(&app).title(), title.replace("pulses", "pods"));
+        }
+    }
+
+    #[test]
+    fn a_context_switch_opens_default_pulses_once() {
+        let s = settings(|s| s.default_view = Some("pulses".into()));
+        let mut app = App::connected(FakeCluster::info(), s.clone(), Remembered::default(), StartView::default());
+        app.start();
+        let effects = app.update(AppEvent::ContextSwitched {
+            info: ClusterInfo { context: "kind-other".into(), ..FakeCluster::info() },
+            contexts: Vec::new(),
+            settings: Box::new(s),
+            remembered: Remembered::default(),
+        });
+        assert_eq!(app.views.len(), 2);
+        let watches = effects.iter().filter(|e| matches!(e, Effect::Watch { .. })).count();
+        assert_eq!(watches, 1 + view(&app).watch_ids().len(), "pods, then each of pulses' once");
+    }
+
+    #[test]
     fn colon_pulses_and_pulse_open_in_the_current_scope() {
         let (app, _) = pulses();
         assert_eq!(view(&app).title(), "pulses(apps)");
