@@ -60,6 +60,26 @@ Inspired by [k9s](https://github.com/derailed/k9s). This is an independent rewri
 
 ![The command popup listing kinds that match "de"](docs/images/command.png)
 
+### Design
+
+The Figma mockups the look is based on, with made-up data, drawn when kpilot was still called
+k9s-rs. The app differs in details: the CPU and MEM bars and the numbered panels, for example,
+are not in it.
+
+<table>
+<tr>
+<td width="50%"><a href="docs/images/design/pulses.png"><img src="docs/images/design/pulses.png" alt="Design mockup: Pulses"></a><br><sub>Pulses</sub></td>
+<td width="50%"><a href="docs/images/design/pods.png"><img src="docs/images/design/pods.png" alt="Design mockup: Pods"></a><br><sub>Pods</sub></td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/images/design/describe.png"><img src="docs/images/design/describe.png" alt="Design mockup: Describe"></a><br><sub>Describe</sub></td>
+<td width="50%"><a href="docs/images/design/command.png"><img src="docs/images/design/command.png" alt="Design mockup: Command prompt"></a><br><sub>Command prompt</sub></td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/images/design/logs.png"><img src="docs/images/design/logs.png" alt="Design mockup: Logs"></a><br><sub>Logs</sub></td>
+</tr>
+</table>
+
 ## Coming from k9s-rs
 
 kpilot is k9s-rs under a new name: the keys and views work as before; see [Look](#look) for what is new. The repository moved to
