@@ -910,7 +910,9 @@ right, key hints as chips, health glyphs in tables, and a centred `:` popup that
 highlights what `enter` would open.
 The skins are `auto`, `dark`, `light`, `high-contrast` and `classic`, the old
 colours (see [Skins](#skins)). A 30-column sidebar lists the context, the
-resource kinds and the namespaces: `sidebar = "auto"` (the default) shows it at
+resource kinds and the namespaces. Below the common kinds come the custom ones the
+cluster serves (CRDs), by name; when they don't all fit, those opened last come first and
+the last line says how many more `:crd` lists. `sidebar = "auto"` (the default) shows it at
 150 columns or more, `"always"` at 100 or more, `"never"` not at all, and it
 is hidden in compact and fullscreen. `sidebar` is a top-level setting.
 

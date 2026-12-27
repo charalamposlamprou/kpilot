@@ -40,6 +40,17 @@ impl ResourceKind {
         if self.group.is_empty() { self.plural.clone() } else { format!("{}.{}", self.plural, self.group) }
     }
 
+    /// Not one of Kubernetes' own: a CRD's, or an added API server's.
+    pub fn is_custom(&self) -> bool {
+        !KUBERNETES_GROUPS.contains(&self.group.as_str())
+    }
+
+    /// The plural in the kind's capitals: "NetworkPolicies", "Rollouts".
+    pub fn plural_label(&self) -> String {
+        let same = self.kind.chars().zip(self.plural.chars()).take_while(|(k, p)| k.to_ascii_lowercase() == *p).count();
+        self.kind.chars().take(same).chain(self.plural.chars().skip(same)).collect()
+    }
+
     pub fn can(&self, verb: &str) -> bool {
         self.verbs.iter().any(|v| v == verb)
     }
@@ -96,6 +107,36 @@ const ALIASES: &[(&str, &str)] = &[
     ("ep", "endpoints"),
     ("eps", "endpointslices.discovery.k8s.io"),
     ("event", "events"),
+];
+
+/// The groups Kubernetes itself serves. By name, as CRDs use `*.k8s.io` too
+/// (the Gateway API's, volume snapshots').
+const KUBERNETES_GROUPS: &[&str] = &[
+    "",
+    "admissionregistration.k8s.io",
+    "apiextensions.k8s.io",
+    "apiregistration.k8s.io",
+    "apps",
+    "authentication.k8s.io",
+    "authorization.k8s.io",
+    "autoscaling",
+    "batch",
+    "certificates.k8s.io",
+    "coordination.k8s.io",
+    "discovery.k8s.io",
+    "events.k8s.io",
+    "extensions",
+    "flowcontrol.apiserver.k8s.io",
+    "internal.apiserver.k8s.io",
+    "metrics.k8s.io",
+    "networking.k8s.io",
+    "node.k8s.io",
+    "policy",
+    "rbac.authorization.k8s.io",
+    "resource.k8s.io",
+    "scheduling.k8s.io",
+    "storage.k8s.io",
+    "storagemigration.k8s.io",
 ];
 
 /// Groups whose names win when two kinds share a short name or plural.
@@ -296,6 +337,27 @@ mod tests {
             short_names: short.iter().map(|s| s.to_string()).collect(),
             namespaced: true,
             verbs: vec!["list".into(), "watch".into(), "get".into()],
+        }
+    }
+
+    #[test]
+    fn custom_kinds_are_those_outside_kubernetes_groups() {
+        assert!(Registry::builtin().kinds().iter().all(|k| !k.is_custom()));
+        let kind = |group: &str, kind: &str, plural: &str| ResourceKind {
+            group: group.into(),
+            kind: kind.into(),
+            plural: plural.into(),
+            ..Registry::builtin().kinds()[0].clone()
+        };
+        assert!(kind("argoproj.io", "Rollout", "rollouts").is_custom());
+        assert!(kind("gateway.networking.k8s.io", "Gateway", "gateways").is_custom());
+        assert!(!kind("resource.k8s.io", "ResourceClaim", "resourceclaims").is_custom());
+        for (k, plural, label) in [
+            ("VirtualService", "virtualservices", "VirtualServices"),
+            ("NetworkPolicy", "networkpolicies", "NetworkPolicies"),
+            ("Foo", "bars", "bars"),
+        ] {
+            assert_eq!(kind("example.com", k, plural).plural_label(), label);
         }
     }
 
