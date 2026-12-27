@@ -261,6 +261,11 @@ pub fn text(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('w') => Action::Wrap,
         KeyCode::Char('x') => Action::Reveal,
         KeyCode::Char('e') => Action::Edit,
+        // Describe only: as in the object's table.
+        KeyCode::Char('l') => Action::Logs,
+        KeyCode::Char('s') => Action::ShellOrScale,
+        KeyCode::Char('y') => Action::Yaml,
+        KeyCode::Char('X') => Action::Explain,
         // A Helm revision's values: the user's, or computed.
         KeyCode::Char('a') => Action::Computed,
         // A drift view's, a Helm document's: fetched again.
@@ -540,7 +545,7 @@ mod tests {
     fn explain_keys() {
         assert_eq!(table(shift('X')), Some(Action::Explain));
         assert_eq!(table(shift('E')), Some(Action::Events));
-        assert_eq!(text(shift('X')), None);
+        assert_eq!(text(shift('X')), Some(Action::Explain));
         assert_eq!(explain(k(KeyCode::Enter)), Some(Action::Enter));
         assert_eq!(explain(c('l')), Some(Action::Logs));
         assert_eq!(explain(shift('E')), Some(Action::Events));

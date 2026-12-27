@@ -1,7 +1,7 @@
 //! The `:` line: text editing plus a ranked list of what the first word
 //! could be.
 
-use super::command::KEYWORDS;
+use super::command::{self, KEYWORDS};
 use crate::model::registry::Registry;
 
 /// Rows the list shows, at most.
@@ -18,7 +18,7 @@ pub enum PromptKind {
     Filter,
 }
 
-/// What a suggestion is, drawn dim on the right of its row.
+/// What a suggestion is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tag {
     Kind,
@@ -34,9 +34,9 @@ impl Tag {
         match self {
             Tag::Kind => "kind",
             Tag::Alias => "alias",
-            Tag::Command => "cmd",
+            Tag::Command => "command",
             Tag::Recent => "recent",
-            Tag::Namespace => "ns",
+            Tag::Namespace => "namespace",
             Tag::Context => "context",
         }
     }
@@ -49,11 +49,25 @@ pub struct Suggestion {
     /// Dim, beside the name: a kind's short names, an alias's target.
     pub hint: String,
     pub tag: Tag,
+    /// What it opens, in words: a kind's name, what a command does.
+    pub about: String,
+    /// A kind's `group/version`.
+    pub api_version: String,
 }
 
 impl Suggestion {
     fn new(name: &str, hint: String, tag: Tag) -> Self {
-        Self { name: name.to_owned(), hint, tag }
+        let about = match tag {
+            Tag::Command => command::about(name),
+            _ if hint.is_empty() => tag.label(),
+            _ => &hint,
+        };
+        Self { name: name.to_owned(), about: about.to_owned(), api_version: String::new(), hint, tag }
+    }
+
+    /// The short name shown beside a kind: the cluster's own, else ours.
+    pub fn short(&self) -> &str {
+        if self.tag == Tag::Kind { self.hint.split(", ").next().unwrap_or_default() } else { "" }
     }
 }
 
@@ -76,6 +90,8 @@ pub struct Prompt {
     pub suggestions: Vec<Suggestion>,
     /// The highlighted suggestion, once `↑↓` picked one.
     pub pick: Option<usize>,
+    /// With none picked, the one enter would run for what is typed.
+    likely: Option<usize>,
     /// Earlier command lines, newest first.
     recent: Vec<String>,
     /// A filter prompt: the row filter the view had when it opened.
@@ -206,12 +222,31 @@ impl Prompt {
         if n == 0 {
             return;
         }
-        self.pick = Some(match (self.pick, forward) {
+        self.pick = Some(match (self.highlighted(), forward) {
             (None, true) => 0,
             (None, false) => n - 1,
             (Some(i), true) => (i + 1) % n,
             (Some(i), false) => (i + n - 1) % n,
         });
+    }
+
+    /// The suggestion enter runs: the picked one, else the one that what
+    /// is typed stands for, if any.
+    pub fn highlighted(&self) -> Option<usize> {
+        self.pick.or(self.likely)
+    }
+
+    fn find_likely(&self, registry: &Registry) -> Option<usize> {
+        if self.input.is_empty() || self.input.contains(char::is_whitespace) {
+            return None;
+        }
+        let runs = self.resolved(registry);
+        self.suggestions.iter().position(|s| s.name.eq_ignore_ascii_case(&runs)).or_else(|| {
+            // `po` runs as typed, and is `pods`.
+            let kind =
+                registry.lookup(&runs).filter(|_| !registry.is_alias(&runs) && !command::is_command_word(&runs))?;
+            self.suggestions.iter().position(|s| s.tag == Tag::Kind && registry.lookup(&s.name) == Some(kind))
+        })
     }
 
     /// What enter runs: the highlighted suggestion, else the input. A
@@ -322,6 +357,12 @@ impl Prompt {
     }
 
     fn suggest(&mut self, registry: &Registry) {
+        self.likely = None;
+        self.list(registry);
+        self.likely = self.find_likely(registry);
+    }
+
+    fn list(&mut self, registry: &Registry) {
         self.pick = None;
         self.suggestions.clear();
         self.token_start = 0;
@@ -357,7 +398,9 @@ impl Prompt {
                     hint.push(n);
                 }
             }
-            found.push((class, name.len(), Suggestion::new(&name, hint.join(", "), Tag::Kind)));
+            let mut s = Suggestion::new(&name, hint.join(", "), Tag::Kind);
+            (s.about, s.api_version) = (k.kind.clone(), k.api_version());
+            found.push((class, name.len(), s));
         }
         for (alias, line) in registry.user_aliases() {
             if let Some(class) = match_class(alias, &q) {
@@ -453,6 +496,34 @@ mod tests {
     }
 
     #[test]
+    fn the_row_enter_would_run_is_highlighted_and_down_moves_on_from_it() {
+        // `po` is itself a name of pods; `dep` stands for deployments.
+        for (input, name) in [("po", "pods"), ("dep", "deployments"), ("pulses", "pulses")] {
+            let (mut p, _) = typed(input);
+            assert_eq!(p.highlighted().map(|i| p.suggestions[i].name.as_str()), Some(name), "{input}");
+            if p.suggestions.len() > 1 {
+                p.cycle(true);
+                assert_eq!(p.pick, Some(1), "{input}");
+            }
+        }
+        // One letter runs as typed, so nothing is promised.
+        assert_eq!(typed("p").0.highlighted(), None);
+        assert_eq!(typed("").0.highlighted(), None);
+    }
+
+    #[test]
+    fn suggestions_say_what_they_open() {
+        let (p, _) = typed("deploy");
+        let d = &p.suggestions[0];
+        assert_eq!((d.short(), d.about.as_str(), d.api_version.as_str()), ("deploy", "Deployment", "apps/v1"));
+        let (p, _) = typed("pulses");
+        assert_eq!((p.suggestions[0].short(), p.suggestions[0].about.as_str()), ("", "cluster health"));
+        for k in KEYWORDS {
+            assert_ne!(command::about(k), "command", "{k} says what it does");
+        }
+    }
+
+    #[test]
     fn at_most_ten() {
         let mut kinds = Registry::builtin().kinds().to_vec();
         for i in 0..20 {
@@ -478,8 +549,8 @@ mod tests {
     fn arrows_move_the_highlight_and_wrap() {
         let (mut p, _) = typed("de");
         assert_eq!(p.pick, None);
-        p.cycle(true);
-        assert_eq!(p.pick, Some(0));
+        // The first is highlighted already: enter would run it.
+        assert_eq!(p.highlighted(), Some(0));
         p.cycle(true);
         assert_eq!(p.pick, Some(1));
         p.cycle(false);
@@ -498,7 +569,6 @@ mod tests {
         assert_eq!(p.input, first);
         let (mut p, r) = typed("de");
         p.cycle(true);
-        p.cycle(true);
         let second = p.suggestions[1].name.clone();
         p.complete(&r);
         assert_eq!(p.input, second);
@@ -507,7 +577,6 @@ mod tests {
     #[test]
     fn enter_runs_the_highlighted_entry_else_the_typed_text() {
         let (mut p, r) = typed("de");
-        p.cycle(true);
         p.cycle(true);
         assert_eq!(p.resolved(&r), p.suggestions[1].name);
         let (p, r) = typed("po");

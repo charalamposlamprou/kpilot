@@ -78,6 +78,25 @@ pub const KEYWORDS: &[&str] = &[
     "pulse",
 ];
 
+/// What one of the commands above does, for the `:` list.
+pub fn about(word: &str) -> &'static str {
+    match word {
+        "ctx" | "context" | "contexts" => "switch context",
+        "q" | "quit" => "quit kpilot",
+        "explain" => "what is wrong",
+        "diff" => "drift from Argo CD",
+        "pf" => "port-forwards",
+        "skin" => "change the colours",
+        "config" => "the config file",
+        "helm" => "Helm releases",
+        "can-i" => "what you may do",
+        "whatsnew" | "changelog" => "release notes",
+        "xray" => "how objects relate",
+        "pulses" | "pulse" => "cluster health",
+        _ => "command",
+    }
+}
+
 /// Whether `word` is one of the commands above (not a resource name).
 pub fn is_command_word(word: &str) -> bool {
     matches!(

@@ -14,16 +14,17 @@ pub mod theme;
 pub mod xray;
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Position, Rect};
+use ratatui::layout::{Constraint, Layout, Margin, Position, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::app::overlay::Overlay;
-use crate::app::prompt::PromptKind;
+use crate::app::prompt::{Prompt, PromptKind, Suggestion, Tag};
 use crate::app::{App, Flash, FlashLevel, HelmDoc, ProgressLine, ServerVersion, TableMode, TextKind, View};
 use crate::feed::WatchHealth;
+use crate::model::row::Health;
 
 /// Top to bottom: header, prompt, the view, the breadcrumb, progress
 /// (only while an action runs), a flash (only while one shows), the key
@@ -91,22 +92,23 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             }
         }
     }
-    draw_command_popup(frame, body, app);
     if crumbs_h > 0 {
         draw_crumbs(frame, crumbs, app, side_w > 0);
     }
     if let Some(p) = app.progress() {
         draw_progress(frame, progress_area, &p);
     }
+    if chrome > 0 {
+        draw_keys(frame, keys, app);
+    }
+    // Dims all of the above; an error below stays as it is.
+    draw_command_popup(frame, body, app);
     if let Some(line) = credential_line(app) {
         let text = format!(" {} {line}", FlashLevel::Error.marker());
         frame.render_widget(Line::styled(text, theme::error()), credentials);
     }
     if let Some(f) = &app.flash {
         draw_flash(frame, flash, f);
-    }
-    if chrome > 0 {
-        draw_keys(frame, keys, app);
     }
     if let Some(o) = &app.overlay {
         let sections = if matches!(o, Overlay::Help) { help::sections(app) } else { Vec::new() };
@@ -450,111 +452,138 @@ fn popup_fits(body: Rect) -> bool {
     body.height >= 5 && body.width >= 12
 }
 
-/// The command prompt: a box in the middle of `body`, with the rest of
-/// the body dimmed. Rows: border, input, the suggestions, a blank row, the
-/// footer, border. It shrinks with the room and never leaves `body`.
+/// The least suggestions a popup keeps before its input loses its own box.
+const POPUP_MIN_ROWS: u16 = 3;
+
+/// The command prompt: a box in the middle of `body`, with the rest of the
+/// screen dimmed. Rows: border, the input in a box of its own, the
+/// suggestions, a blank row, the footer, border. With little room the
+/// input's box goes first, then suggestions; it never leaves `body`.
 fn draw_command_popup(frame: &mut Frame, body: Rect, app: &App) {
     let Some(p) = &app.prompt else { return };
     if p.kind != PromptKind::Command || !popup_fits(body) {
         return;
     }
-    frame.buffer_mut().set_style(body, Style::new().add_modifier(Modifier::DIM));
+    let screen = frame.area();
+    frame.buffer_mut().set_style(screen, Style::new().add_modifier(Modifier::DIM));
     let width = body.width.saturating_sub(4).clamp(12, 84).min(body.width);
-    let height = (p.suggestions.len() as u16 + 5).min(body.height - 2);
+    let most = body.height - 2;
+    let boxed = most >= POPUP_MIN_ROWS + 7;
+    let input_h = if boxed { 3 } else { 1 };
+    let height = (p.suggestions.len() as u16 + input_h + 4).min(most);
     let area = overlay::centered(body, width, height);
     frame.render_widget(Clear, area);
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(theme::focus())
-        .title(Span::styled(" : command ", theme::focus()));
-    let inner = block.inner(area);
+        .title(Span::styled(" : command ", theme::title()));
+    let inner = block.inner(area).inner(Margin::new(1, 0));
     frame.render_widget(block, area);
-    // The input row, with the hint on the right when it fits.
-    let ghost = p.ghost();
-    let spans = vec![
-        Span::styled(": ", theme::key()),
-        Span::styled(p.input.clone(), theme::value()),
-        Span::styled(ghost.clone(), theme::ghost()),
-    ];
-    let typed = 2 + p.input.chars().count();
-    let input_row = Rect { height: 1, ..inner };
-    frame.render_widget(Line::from(spans), input_row);
-    let hint = "tab completes";
-    if typed + ghost.chars().count() + hint.len() + 2 <= inner.width as usize {
-        let w = hint.len() as u16;
-        let at = Rect { x: inner.right() - w, width: w, ..input_row };
-        frame.render_widget(Line::styled(hint, theme::sub()), at);
-    }
-    let x = inner.x + typed as u16;
-    frame.set_cursor_position(Position::new(x.min(inner.right().saturating_sub(1)), inner.y));
+    let input = Rect { height: input_h.min(inner.height), ..inner };
+    draw_popup_input(frame, input, boxed, p);
     // The footer, with a blank row above it, when there is room.
-    let rows = (inner.height as usize).saturating_sub(3);
-    if inner.height >= 2 {
-        let footer = Line::from(vec![
-            Span::styled("↑↓", theme::key()),
-            Span::styled(" choose  ", theme::sub()),
-            Span::styled("enter", theme::key()),
-            Span::styled(" open  ", theme::sub()),
-            Span::styled("tab", theme::key()),
-            Span::styled(" complete  ", theme::sub()),
-            Span::styled("esc", theme::key()),
-            Span::styled(" close", theme::sub()),
-        ]);
-        frame.render_widget(footer, Rect { y: inner.bottom() - 1, height: 1, ..inner });
-    }
-    let rows = rows.min(p.suggestions.len());
-    // Keep the highlight in view when the list is cut short.
-    let first = p.pick.map_or(0, |i| (i + 1).saturating_sub(rows));
-    for (row, (i, s)) in p.suggestions.iter().enumerate().skip(first).take(rows).enumerate() {
-        let picked = p.pick == Some(i);
-        let (name, hint, tag) = if picked {
-            (theme::selected(), theme::selected(), theme::selected())
-        } else {
-            (theme::value(), theme::ghost(), theme::ghost())
-        };
-        let tag_text = s.tag.label();
-        let room = (inner.width as usize).saturating_sub(tag_text.len() + 2);
-        let marker = if picked { "▸ " } else { "  " };
-        let mut left = vec![Span::styled(format!("{marker}{}", s.name), name)];
-        if !s.hint.is_empty() {
-            left.push(Span::styled(format!("  {}", s.hint), hint));
+    if inner.height > input_h {
+        let keys = [("↑↓", "choose"), ("enter", "open"), ("tab", "complete"), ("esc", "close")];
+        let mut footer = Vec::new();
+        for (key, what) in keys {
+            footer.push(Span::styled(key, theme::key_text().add_modifier(Modifier::BOLD)));
+            footer.push(Span::styled(format!(" {what}  "), theme::label()));
         }
-        let left = cut_right(Line::from(left), room);
-        let pad = (inner.width as usize).saturating_sub(left.width() + tag_text.len() + 1);
-        let mut spans = left.spans;
-        spans.push(Span::styled(" ".repeat(pad), name));
-        spans.push(Span::styled(format!("{tag_text} "), tag));
-        let at = Rect { y: inner.y + 1 + row as u16, height: 1, ..inner };
-        frame.render_widget(Line::from(spans).style(if picked { theme::selected() } else { Style::new() }), at);
+        frame.render_widget(Line::from(footer), Rect { y: inner.bottom() - 1, height: 1, ..inner });
     }
+    let rows = inner.height.saturating_sub(input_h + 2);
+    draw_suggestions(frame, Rect { y: inner.y + input_h, height: rows, ..inner }, app, p);
 }
 
-/// A line too wide for `width` loses its end, with an ellipsis.
-fn cut_right(line: Line<'static>, width: usize) -> Line<'static> {
-    if line.width() <= width || width == 0 {
-        return line;
+/// The input row of the popup, with the hint on its right when it fits.
+fn draw_popup_input(frame: &mut Frame, area: Rect, boxed: bool, p: &Prompt) {
+    let row = if boxed {
+        let block = Block::bordered().border_type(BorderType::Rounded).border_style(theme::border());
+        let inner = block.inner(area).inner(Margin::new(1, 0));
+        frame.render_widget(block, area);
+        inner
+    } else {
+        area
+    };
+    let ghost = p.ghost();
+    let typed = 2 + p.input.width();
+    let used = typed + ghost.width();
+    let line = Line::from(vec![
+        Span::styled(": ", theme::key()),
+        Span::styled(p.input.clone(), theme::value()),
+        Span::styled(ghost, theme::ghost()),
+    ]);
+    frame.render_widget(line, row);
+    let hint = "tab completes";
+    if used + hint.len() + 2 <= row.width as usize {
+        let w = hint.len() as u16;
+        frame.render_widget(Line::styled(hint, theme::label()), Rect { x: row.right() - w, width: w, ..row });
     }
-    let mut room = width - 1;
-    let mut spans = Vec::new();
-    for span in line.spans {
-        let mut text = String::new();
-        for c in span.content.chars() {
-            let w = c.width().unwrap_or(0);
-            if w > room {
-                room = 0;
-                break;
-            }
-            room -= w;
-            text.push(c);
+    let x = row.x + typed as u16;
+    frame.set_cursor_position(Position::new(x.min(row.right().saturating_sub(1)), row.y));
+}
+
+/// The suggestions in columns: name, short name, what it is, its API
+/// version, and how many there are when a loaded table says.
+fn draw_suggestions(frame: &mut Frame, area: Rect, app: &App, p: &Prompt) {
+    use pulses::fit;
+    let rows = (area.height as usize).min(p.suggestions.len());
+    if rows == 0 {
+        return;
+    }
+    let count = |s: &Suggestion| {
+        let kind = app.registry.lookup(&s.name).filter(|_| s.tag == Tag::Kind);
+        kind.and_then(|k| sidebar::resource_count(app, |t| t.is(&k.group, &k.plural)))
+            .map(|n| n.to_string())
+            .unwrap_or_default()
+    };
+    let counts: Vec<String> = p.suggestions.iter().map(count).collect();
+    let widest = |of: &dyn Fn(&Suggestion) -> usize| p.suggestions.iter().map(of).max().unwrap_or(0);
+    let count_w = counts.iter().map(String::len).max().unwrap_or(0);
+    // The marker before and a cell after; each column brings its own gap.
+    let mut room = (area.width as usize).saturating_sub(3);
+    let mut take = |want: usize, most: usize| {
+        let w = if want == 0 || most < 3 { 0 } else { want.min(most) };
+        // A column that isn't there has no gap either.
+        room = room.saturating_sub(if w == 0 { 0 } else { w + 2 });
+        (w, room)
+    };
+    // The name is what runs, so it is cut last.
+    let (name_w, left) = take(widest(&|s| s.name.width()), area.width as usize - 3.min(area.width as usize));
+    let (count_w, left) = take(count_w, left);
+    let (short_w, left) = take(widest(&|s| s.short().width()), left);
+    let api_w = widest(&|s| s.api_version.width());
+    let (about_w, left) = take(widest(&|s| s.about.width()), if api_w == 0 { left } else { left * 3 / 5 });
+    let (api_w, _) = take(api_w, left);
+
+    let picked = p.highlighted();
+    // Keep the highlight in view when the list is cut short.
+    let first = picked.map_or(0, |i| (i + 1).saturating_sub(rows));
+    for (y, (i, s)) in p.suggestions.iter().enumerate().skip(first).take(rows).enumerate() {
+        let on = picked == Some(i);
+        let style = |s: Style| if on { theme::cursor_tint(s) } else { s };
+        let name = if on { theme::cursor(Health::Ok) } else { Style::new() };
+        let mut spans = vec![Span::styled(if on { "› " } else { "  " }, style(theme::cursor_bar()))];
+        let columns = [
+            (fit(&s.name, name_w), name_w, name),
+            (fit(s.short(), short_w), short_w, theme::key_text()),
+            (fit(&s.about, about_w), about_w, theme::sub()),
+            (fit(&s.api_version, api_w), api_w, theme::label()),
+        ];
+        for (text, w, look) in columns.into_iter().filter(|c| c.1 > 0) {
+            let gap = " ".repeat(w - text.width() + 2);
+            spans.push(Span::styled(text, style(look)));
+            spans.push(Span::styled(gap, style(Style::new())));
         }
-        let done = room == 0;
-        spans.push(Span::styled(text, span.style));
-        if done {
-            break;
+        let row = Rect { y: area.y + y as u16, height: 1, ..area };
+        frame.render_widget(Line::from(spans).style(style(Style::new())), row);
+        if count_w > 0 {
+            let w = (count_w as u16 + 1).min(row.width);
+            let text = format!("{:>count_w$} ", counts[i]);
+            frame
+                .render_widget(Line::styled(text, style(theme::label())), Rect { x: row.right() - w, width: w, ..row });
         }
     }
-    spans.push(Span::raw("…"));
-    Line::from(spans)
 }
 
 /// The namespace keys, when they apply: "<0> all <1> shop <2> default".
@@ -1094,6 +1123,20 @@ fn key_grid(app: &App) -> KeyGrid {
                 // Nothing to change: it is fetched again.
                 look.push(col(ALWAYS, [h("r", "refresh")]));
             } else if !matches!(t.what, TextKind::WhatsNew | TextKind::CanI) {
+                if t.what == TextKind::Describe {
+                    let kind = help::KindKeys::of(&t.target.kind);
+                    if kind.pods {
+                        look.push(col(HIGH, [h("l", "logs")]));
+                    }
+                    let mut more = vec![h("y", "yaml")];
+                    if kind.explain {
+                        more.push(h("X", "explain"));
+                    }
+                    look.push(col(HIGH, more));
+                    if kind.pods {
+                        change.push(col(HIGH, [write("s", "shell", HIGH)]));
+                    }
+                }
                 // The config file, not the cluster: read-only keeps it.
                 let mut keys = vec![if t.what == TextKind::Config { h("e", "edit") } else { write("e", "edit", HIGH) }];
                 if t.target.kind.is("", "secrets") && matches!(t.what, TextKind::Yaml { .. }) {

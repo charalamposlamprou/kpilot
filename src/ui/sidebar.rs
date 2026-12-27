@@ -11,8 +11,9 @@ use unicode_width::UnicodeWidthStr;
 
 use super::pulses::fit;
 use super::theme;
-use crate::app::{App, ServerVersion, TableMode, View};
+use crate::app::{App, ServerVersion, TableMode, TextKind, View};
 use crate::config::SidebarMode;
+use crate::model::registry::ResourceKind;
 use crate::model::row::Health;
 
 /// The sidebar's width when it shows.
@@ -52,14 +53,14 @@ pub fn width_for(mode: SidebarMode, area_width: u16, compact: bool, fullscreen: 
     if area_width >= least { WIDTH } else { 0 }
 }
 
-/// Rows in the loaded, unfiltered table of `kind` (its plural name) for the
-/// app's current namespace scope, in the view stack.
-fn resource_count(app: &App, kind: &str) -> Option<usize> {
+/// Rows in the loaded, unfiltered table of the kind that `is` picks, for
+/// the app's current namespace scope, in the view stack.
+pub(super) fn resource_count(app: &App, is: impl Fn(&ResourceKind) -> bool) -> Option<usize> {
     app.views.iter().rev().find_map(|v| match v {
         View::Table(t)
             if t.mode == TableMode::Resource
                 && t.parent.is_none()
-                && t.kind.plural == kind
+                && is(&t.kind)
                 && t.label_filter.is_none()
                 && t.selector.is_none()
                 && t.field_selector.is_none()
@@ -77,6 +78,8 @@ fn top_kind(app: &App) -> Option<&str> {
     match app.top()? {
         View::Pulses(_) => Some("pulses"),
         View::Table(t) if t.mode == TableMode::Resource && t.parent.is_none() => Some(t.kind.plural.as_str()),
+        View::Text(t) if matches!(t.what, TextKind::Describe | TextKind::Yaml { .. }) => Some(&t.target.kind.plural),
+        View::Logs(_) => Some("pods"),
         _ => None,
     }
 }
@@ -108,22 +111,27 @@ fn panel(buf: &mut Buffer, area: Rect, title: &'static str) -> Rect {
 fn draw_context(buf: &mut Buffer, area: Rect, app: &App) {
     use crate::model::identity::{self, short_name};
     let inner = panel(buf, area, " Context ");
-    let room = (inner.width as usize).saturating_sub(2);
+    const LABEL: usize = 9;
+    let room = (inner.width as usize).saturating_sub(2 + LABEL);
     let k8s = match &app.server_version {
-        ServerVersion::Known(v) => format!("k8s {}", super::major_minor(v)),
-        _ => "k8s -".to_owned(),
+        ServerVersion::Known(v) => v.trim_start_matches('v').split(['-', '+']).next().unwrap_or_default().to_owned(),
+        _ => "-".to_owned(),
     };
     let lines = [
-        (identity::alias(&app.info.context, &app.settings), theme::value()),
-        (short_name(&app.info.cluster), theme::sub()),
-        (k8s, theme::sub()),
+        ("context", identity::alias(&app.info.context, &app.settings), theme::value()),
+        ("cluster", short_name(&app.info.cluster), Style::new()),
+        ("k8s", k8s, Style::new()),
     ];
-    for (i, (text, style)) in lines.into_iter().enumerate() {
+    for (i, (label, text, style)) in lines.into_iter().enumerate() {
         let row = Rect { y: inner.y + i as u16, height: 1, ..inner };
         if row.y >= inner.bottom() {
             break;
         }
-        Line::from(vec![Span::raw(" "), Span::styled(fit(&text, room), style)]).render(row, buf);
+        Line::from(vec![
+            Span::styled(format!(" {label:<LABEL$}"), theme::label()),
+            Span::styled(fit(&text, room), style),
+        ])
+        .render(row, buf);
     }
 }
 
@@ -136,14 +144,14 @@ fn draw_resources(buf: &mut Buffer, area: Rect, app: &App) {
         let (text, bar) = if selected {
             (theme::cursor(Health::Ok), theme::cursor_tint(theme::cursor_bar()))
         } else {
-            (theme::label(), Style::new())
+            (Style::new(), Style::new())
         };
-        let count = if *kind == "pulses" { None } else { resource_count(app, kind) };
+        let count = if *kind == "pulses" { None } else { resource_count(app, |k| k.plural == *kind) };
         let count = count.map(|n| n.to_string()).unwrap_or_default();
         let room = (inner.width as usize).saturating_sub(2 + count.width() + usize::from(!count.is_empty()));
         let label = fit(label, room);
         let pad = (inner.width as usize).saturating_sub(1 + 1 + label.width() + count.width() + 1);
-        let sub = if selected { text } else { theme::sub() };
+        let sub = if selected { theme::cursor_tint(theme::label()) } else { theme::label() };
         Line::from(vec![
             Span::styled(if selected { "▍" } else { " " }, bar),
             Span::styled(" ", text),
@@ -174,7 +182,7 @@ fn draw_namespaces(buf: &mut Buffer, area: Rect, app: &App) {
             Span::raw(" "),
             mark,
             Span::raw(" "),
-            Span::styled(fit(name, room), if current { theme::value() } else { theme::label() }),
+            Span::styled(fit(name, room), if current { theme::value() } else { Style::new() }),
         ])
         .render(row, buf);
     }

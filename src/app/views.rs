@@ -17,6 +17,7 @@ use crate::model::registry::ResourceKind;
 use crate::model::row::Health;
 use crate::model::table::TableModel;
 use crate::model::xray::{self, Flat, Node, NodeKind, Objects};
+use crate::render::describe::{self, Document};
 use crate::xray_gather::{Gathered, XrayRoot};
 
 /// The selector a watch uses: the drill-down's and the `/-l` one, both.
@@ -285,9 +286,43 @@ pub struct TextView {
     pub reveal_match: bool,
     /// A Helm document view's revision(s).
     pub helm: Option<Box<HelmText>>,
+    /// A describe view's object; `lines` is then its text as laid out.
+    pub described: Option<Box<Described>>,
+}
+
+/// A described object and its rows at the size they were last laid out for.
+pub struct Described {
+    pub doc: Document,
+    pub rows: Vec<describe::Row>,
+    /// Width and wrapping.
+    laid: (usize, bool),
 }
 
 impl TextView {
+    /// Shows `doc`, laid out again for the real width when it is drawn.
+    pub fn set_document(&mut self, doc: Document) {
+        self.error = None;
+        self.described = Some(Box::new(Described { doc, rows: Vec::new(), laid: (0, false) }));
+        self.lay_out(100);
+    }
+
+    /// Fits a described object to `width`; the search follows its lines.
+    pub fn lay_out(&mut self, width: usize) {
+        let Some(d) = &mut self.described else { return };
+        if d.laid == (width, self.wrap) {
+            return;
+        }
+        d.laid = (width, self.wrap);
+        d.rows = describe::layout(&d.doc, width, self.wrap);
+        self.lines = d.rows.iter().map(describe::text).collect();
+        if let Some(old) = self.search.take() {
+            self.search = Search::new(&old.raw, &self.lines).map(|mut s| {
+                s.current = old.current.min(s.matches.len().saturating_sub(1));
+                s
+            });
+        }
+    }
+
     pub fn title(&self) -> String {
         let what = match self.what {
             TextKind::Yaml { reveal: false } => "yaml",
@@ -1480,6 +1515,7 @@ mod tests {
             wrap: false,
             search: None,
             reveal_match: false,
+            described: None,
             helm: None,
         }
     }

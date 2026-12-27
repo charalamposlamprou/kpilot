@@ -89,6 +89,7 @@ impl App {
             wrap: false,
             search: None,
             reveal_match: false,
+            described: None,
             helm: Some(Box::new(helm)),
         }));
         vec![Effect::FetchRelease { view: id, records }]

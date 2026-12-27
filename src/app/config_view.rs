@@ -35,6 +35,7 @@ impl App {
             wrap: false,
             search: None,
             reveal_match: false,
+            described: None,
             helm: None,
         }));
         Vec::new()
@@ -68,6 +69,7 @@ impl App {
             wrap: false,
             search: None,
             reveal_match: false,
+            described: None,
             helm: None,
         }));
         Vec::new()
@@ -101,6 +103,7 @@ impl App {
                 wrap: false,
                 search: None,
                 reveal_match: false,
+                described: None,
                 helm: None,
             }));
             return Ok(vec![Effect::CanI { view: id, checks }]);

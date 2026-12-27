@@ -279,6 +279,19 @@ fn view_section(app: &App) -> Section {
         },
         Some(View::Text(t)) => {
             keys.extend([("/", "search (a regex)"), ("n N", "next, previous match"), ("w", "wrap lines")]);
+            if t.what == TextKind::Describe {
+                let kind = KindKeys::of(&t.target.kind);
+                if kind.pods {
+                    keys.push(("l", "logs"));
+                }
+                keys.push(("y", "YAML"));
+                if kind.explain {
+                    keys.push(("X", "explain: what is wrong with the object, worst first"));
+                }
+                if kind.pods && !app.readonly {
+                    keys.push(("s", "shell in the pod"));
+                }
+            }
             if t.target.kind.is("", "secrets") && matches!(t.what, TextKind::Yaml { .. }) {
                 keys.push(("x", "reveal or mask the Secret's values"));
             }

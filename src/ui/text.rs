@@ -1,4 +1,4 @@
-//! YAML and describe.
+//! YAML, describe and the other text views.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -9,14 +9,34 @@ use regex::Regex;
 
 use super::theme;
 use crate::app::{HelmDoc, TextKind, TextView};
+use crate::render::describe::Tone;
 
 pub fn draw(buf: &mut Buffer, area: Rect, view: &mut TextView) {
-    let mut title = vec![Span::styled(format!(" {} ", view.title()), theme::title())];
+    let mut title = if view.what == TextKind::Describe {
+        let t = &view.target;
+        let name = t.namespace.as_ref().map_or_else(|| t.name.clone(), |ns| format!("{ns}/{}", t.name));
+        vec![
+            Span::styled(format!(" {}", t.kind.kind), theme::title()),
+            Span::styled(" · ", theme::label()),
+            Span::styled(format!("{name} "), theme::value()),
+        ]
+    } else {
+        vec![Span::styled(format!(" {} ", view.title()), theme::title())]
+    };
     if let Some(s) = &view.search {
         let pos = if s.matches.is_empty() { "0/0".into() } else { format!("{}/{}", s.current + 1, s.matches.len()) };
         title.push(Span::styled(format!("</{}> {pos} ", s.raw), theme::filter()));
     }
-    let block = super::frame::main_block(Line::from(title), None);
+    let title = Line::from(title);
+    // The status gives way to the name on a narrow panel.
+    let status = view.described.as_ref().filter(|d| !d.doc.status.is_empty()).map(|d| {
+        let mut spans = vec![Span::raw(" ")];
+        spans.extend(d.doc.status.iter().map(|r| Span::styled(r.text.clone(), tone(r.tone))));
+        spans.push(Span::raw(" "));
+        Line::from(spans)
+    });
+    let status = status.filter(|s| title.width() + s.width() + 3 <= area.width as usize);
+    let block = super::frame::main_block(title, status);
     let inner = block.inner(area);
     block.render(area, buf);
     view.height = inner.height as usize;
@@ -28,12 +48,12 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut TextView) {
         buf.set_stringn(inner.x, inner.y, e, inner.width as usize, theme::error());
         return;
     }
+    view.lay_out(inner.width as usize);
     view.scroll(0);
     if std::mem::take(&mut view.reveal_match) {
         view.show_match();
     }
     let yaml = matches!(view.what, TextKind::Yaml { .. } | TextKind::Helm(HelmDoc::Manifest | HelmDoc::Values));
-    let describe = view.what == TextKind::Describe;
     let re = view.search.as_ref().map(|s| &s.re);
     let current = view.search.as_ref().and_then(|s| s.matches.get(s.current).copied());
     let lines: Vec<Line> = view
@@ -42,23 +62,27 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut TextView) {
         .enumerate()
         .skip(view.top)
         .take(inner.height as usize)
-        .map(|(i, l)| line(l, yaml, describe, re, current == Some(i)))
+        .map(|(i, l)| match view.described.as_ref().and_then(|d| d.rows.get(i)) {
+            Some(row) => {
+                let parts = row.iter().map(|r| (r.text.as_str(), tone(r.tone))).collect();
+                Line::from(highlight_parts(l, parts, re, current == Some(i)))
+            }
+            None => line(l, yaml, re, current == Some(i)),
+        })
         .collect();
     let mut p = Paragraph::new(lines);
-    if view.wrap {
+    // A described object is wrapped already, within its columns.
+    if view.wrap && view.described.is_none() {
         p = p.wrap(Wrap { trim: false });
     }
     p.render(inner, buf);
 }
 
-/// One line: YAML keys and describe states colored, search matches highlighted.
-fn line<'a>(text: &'a str, yaml: bool, describe: bool, re: Option<&Regex>, current: bool) -> Line<'a> {
+/// One line: YAML keys colored, search matches highlighted.
+fn line<'a>(text: &'a str, yaml: bool, re: Option<&Regex>, current: bool) -> Line<'a> {
     let base = Style::new();
     let mut spans = Vec::new();
     let mut rest = text;
-    if describe {
-        return Line::from(highlight_parts(text, describe_parts(text), re, current));
-    }
     if yaml {
         let indent = rest.len() - rest.trim_start_matches([' ', '-']).len();
         if let Some(colon) = rest[indent..].find(':').map(|c| c + indent)
@@ -74,124 +98,18 @@ fn line<'a>(text: &'a str, yaml: bool, describe: bool, re: Option<&Regex>, curre
     Line::from(spans)
 }
 
-/// A describe line cut into runs, each with its style: the field name, then
-/// failing states, healthy states and a non-zero exit code by token. An
-/// Events row of type Warning is warn throughout. The runs join to `text`.
-fn describe_parts(text: &str) -> Vec<(&str, Style)> {
-    let plain = Style::new();
-    let indent = text.len() - text.trim_start().len();
-    let body = &text[indent..];
-    if body.starts_with("Warning ") && body.contains("  ") {
-        return vec![(text, theme::warn())];
+/// A describe tone's style.
+fn tone(t: Tone) -> Style {
+    match t {
+        Tone::Plain => Style::new(),
+        Tone::Strong => theme::value(),
+        Tone::Dim => theme::label(),
+        Tone::Heading => theme::title(),
+        Tone::Border => theme::border(),
+        Tone::Ok => theme::ok(),
+        Tone::Warn => theme::warn(),
+        Tone::Error => theme::error(),
     }
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut keyed = false;
-    if let Some(colon) = body.find(':').filter(|&c| {
-        let key = &body[..c];
-        key.starts_with(|ch: char| ch.is_alphanumeric())
-            && key.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.' | '/'))
-            && !key.contains("  ")
-            && body[c + 1..].chars().next().is_none_or(|ch| ch == ' ')
-    }) {
-        start = indent + colon;
-        keyed = true;
-        out.push((&text[..indent], plain));
-        out.push((&text[indent..start], theme::yaml_key()));
-    }
-    // Words, with their byte ranges.
-    let mut words: Vec<(usize, usize)> = Vec::new();
-    let mut from = None;
-    for (i, ch) in text[start + usize::from(keyed)..].char_indices().map(|(i, c)| (i + start + usize::from(keyed), c)) {
-        match (ch.is_whitespace(), from) {
-            (false, None) => from = Some(i),
-            (true, Some(f)) => {
-                words.push((f, i));
-                from = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(f) = from {
-        words.push((f, text.len()));
-    }
-    let core = |(a, b): (usize, usize)| {
-        let w = &text[a..b];
-        let t = w.trim_start_matches('(');
-        let a = a + (w.len() - t.len());
-        let t = t.trim_end_matches([',', ')', ':']);
-        (a, a + t.len())
-    };
-    // Only words in a value position count: a field's first value word or
-    // anything in parentheses, and a Conditions row's status column. Free
-    // text (an event's message) stays plain.
-    let status_col =
-        if keyed { None } else { body.find("  ").map(|g| indent + g + body[g..].len() - body[g..].trim_start().len()) };
-    // In a node's Conditions, `True` is the trouble for these types.
-    let inverted =
-        !keyed && body.split_whitespace().next().is_some_and(|t| t.ends_with("Pressure") || t == "NetworkUnavailable");
-    let lower_ok = keyed && &text[indent..start] == "Ready";
-    let mut depth = 0usize;
-    let mut at = start;
-    let mut i = 0;
-    while i < words.len() {
-        let (a, b) = core(words[i]);
-        let word = &text[a..b];
-        let mut end = b;
-        depth += text[words[i].0..words[i].1].matches('(').count();
-        let in_value = depth > 0 || (keyed && i == 0) || status_col == Some(words[i].0);
-        depth = depth.saturating_sub(text[words[i].0..words[i].1].matches(')').count());
-        let style = match word {
-            _ if !in_value => None,
-            _ if trouble(word) => Some(theme::error()),
-            "Running" => Some(theme::ok()),
-            "True" => Some(if inverted { theme::error() } else { theme::ok() }),
-            "False" => Some(if inverted { theme::ok() } else { theme::error() }),
-            // A container's `Ready: false`; other lowercase booleans (a node's
-            // `Unschedulable: false`) are not a health signal.
-            "true" if lower_ok => Some(theme::ok()),
-            "false" if lower_ok => Some(theme::error()),
-            "exit" if i + 2 < words.len() && &text[words[i + 1].0..words[i + 1].1] == "code" => {
-                let (na, nb) = core(words[i + 2]);
-                let n = &text[na..nb];
-                if !n.is_empty() && n.bytes().all(|d| d.is_ascii_digit()) && n.bytes().any(|d| d != b'0') {
-                    end = nb;
-                    i += 2;
-                    depth = depth.saturating_sub(text[words[i].0..words[i].1].matches(')').count());
-                    Some(theme::error())
-                } else {
-                    None
-                }
-            }
-            _ => None,
-        };
-        if let Some(style) = style {
-            out.push((&text[at..a], plain));
-            out.push((&text[a..end], style));
-            at = end;
-        }
-        i += 1;
-    }
-    out.push((&text[at..], plain));
-    out
-}
-
-/// A word that is a failing state: a pod phase or a container reason, with
-/// an init container's `Init:` prefix.
-fn trouble(word: &str) -> bool {
-    matches!(
-        word.strip_prefix("Init:").unwrap_or(word),
-        "CrashLoopBackOff"
-            | "Error"
-            | "OOMKilled"
-            | "ImagePullBackOff"
-            | "ErrImagePull"
-            | "Failed"
-            | "Evicted"
-            | "CreateContainerConfigError"
-            | "InvalidImageName"
-            | "ContainerCannotRun"
-    )
 }
 
 /// `parts` (which join to `text`) with the search matches over the whole
