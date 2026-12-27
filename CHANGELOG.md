@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.59.1 — Leave k9s-rs's config and state where they are
+- kpilot no longer takes the files of the separate project now called k9s-rs. On its first start it copies k9s-rs's saved state (the namespaces on your keys, the last update check) instead of moving it, and the notice about the old config file says to copy it, not move it.
+
 ## v0.59.0 — The key grid shows the keys that work
 - `x` in a Secret's describe shows its values, after asking; `x` again hides them. Before, only the YAML could.
 - `e edit` and `^d delete` always show at 120 columns. On Deployments, Applications, nodes and others, the version number took their place.
