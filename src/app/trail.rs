@@ -11,6 +11,9 @@ use crate::model::table::Sort;
 #[derive(Debug, Clone)]
 pub(super) struct Place {
     at: At,
+    kind: ResourceKind,
+    /// The namespace scope then: a cluster-scoped table has none of its own.
+    scope: Option<String>,
     filter: Option<Filter>,
     faults: bool,
     sort: Sort,
@@ -21,7 +24,9 @@ pub(super) struct Place {
 /// What tells two places apart.
 #[derive(Debug, Clone, PartialEq)]
 struct At {
-    kind: ResourceKind,
+    /// Group and plural: the rest can differ between the builtin kinds and
+    /// what discovery found.
+    kind: (String, String),
     releases: bool,
     namespace: Option<String>,
     labels: Option<String>,
@@ -42,12 +47,14 @@ impl App {
         });
         Some(Place {
             at: At {
-                kind: t.kind.clone(),
+                kind: (t.kind.group.clone(), t.kind.plural.clone()),
                 releases: t.mode == TableMode::Releases,
                 namespace: t.namespace.clone(),
                 labels: t.label_filter.clone(),
                 pulses,
             },
+            kind: t.kind.clone(),
+            scope: self.namespace.clone(),
             filter: t.model.filter().cloned(),
             faults: t.model.faults_only(),
             sort: t.model.sort(),
@@ -80,15 +87,15 @@ impl App {
     pub(super) fn go_back(&mut self) -> Vec<Effect> {
         let Some(i) = self.way_back() else { return Vec::new() };
         self.trail.truncate(i + 1);
-        let Some(Place { at, filter, faults, sort, line }) = self.trail.pop() else { return Vec::new() };
-        if at.kind.namespaced {
-            self.namespace.clone_from(&at.namespace);
-        }
+        let Some(Place { at, kind, scope, filter, faults, sort, line }) = self.trail.pop() else { return Vec::new() };
+        // As the cluster serves it now, if discovery has answered since.
+        let kind = self.registry.lookup_kind(&kind.group, &kind.kind).cloned().unwrap_or(kind);
+        self.namespace = if kind.namespaced { at.namespace.clone() } else { scope };
         let mut effects = if at.releases {
             self.open_helm(None, None)
         } else {
             let mut effects = self.stop_all();
-            effects.push(self.push_table(at.kind, at.namespace, at.labels.clone(), None));
+            effects.push(self.push_table(kind, at.namespace, at.labels.clone(), None));
             effects
         };
         if let Some(t) = self.top_table() {

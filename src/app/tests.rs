@@ -1809,6 +1809,38 @@ fn esc_keeps_the_label_selector_and_skips_the_view_on_screen() {
 }
 
 #[test]
+fn esc_skips_the_same_view_after_discovery_describes_its_kind_differently() {
+    let mut a = app();
+    let mut kinds = Registry::builtin().kinds().to_vec();
+    kinds.iter_mut().for_each(|k| k.verbs.push("deletecollection".into()));
+    a.update(AppEvent::Discovered { kinds, fresh: true });
+    a.run("po");
+    assert!(!a.can_go_back(), "the same pods");
+    // Back on the start view, its kind is the discovered one.
+    let mut a = app();
+    let mut kinds = Registry::builtin().kinds().to_vec();
+    kinds.iter_mut().for_each(|k| k.verbs.push("deletecollection".into()));
+    a.update(AppEvent::Discovered { kinds, fresh: true });
+    a.run("svc");
+    a.update(key(KeyCode::Esc));
+    let t = top_table(&a);
+    assert_eq!(t.title(), "pods(default)");
+    assert!(t.kind.can("deletecollection"));
+}
+
+#[test]
+fn esc_to_a_cluster_scoped_table_brings_its_namespace_scope_back() {
+    let mut a = app();
+    a.run("po shop");
+    a.run("no");
+    a.run("svc all");
+    a.update(key(KeyCode::Esc));
+    assert_eq!((top_table(&a).title().as_str(), a.namespace.as_deref()), ("nodes", Some("shop")));
+    a.run("po");
+    assert_eq!(top_table(&a).title(), "pods(shop)");
+}
+
+#[test]
 fn esc_never_leads_to_another_context() {
     let mut a = app();
     a.run("svc");
