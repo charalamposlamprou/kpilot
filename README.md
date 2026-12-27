@@ -6,6 +6,8 @@ Inspired by [k9s](https://github.com/derailed/k9s). This is an independent rewri
 
 > **Status:** usable day to day. Feedback and issues welcome.
 
+![The pods table with the sidebar: failing pods in red, a pending one in amber](docs/images/pods.png)
+
 ## Features
 
 - Browse any resource kind, including CRDs, with live updates (watches, no polling);
@@ -43,6 +45,20 @@ Inspired by [k9s](https://github.com/derailed/k9s). This is an independent rewri
   ([benchmarks](docs/benchmarks/2026-12-11b-k9s-rs-vs-k9s-vs-sofka.md))
 - Safe by default: every destructive action asks first, `--readonly` disables them all,
   and Secrets are never shown decoded unless you ask
+
+## Screenshots
+
+**Pulses** (`:pulses`): the cluster's health on one screen, with the last hour's warnings.
+
+![Pulses: a tile per kind, counted by health, then the warnings](docs/images/pulses.png)
+
+**Xray** (`x`): how an object relates, here a canary Rollout.
+
+![Xray: a Rollout with its stable and canary ReplicaSets, Services and pods](docs/images/xray.png)
+
+**Commands** (`:`): any kind, alias or command, ranked as you type.
+
+![The command popup listing kinds that match "de"](docs/images/command.png)
 
 ## Coming from k9s-rs
 
