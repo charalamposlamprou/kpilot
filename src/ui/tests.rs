@@ -6603,6 +6603,72 @@ fn sidebar_counts_only_unfiltered_tables_of_the_current_namespace() {
     assert!(!count_shown(&mut app), "another namespace");
 }
 
+/// The sidebar of a cluster that also serves `customs` ((group, kind,
+/// plural) each), at 160 columns: the lines of its Resources panel.
+fn with_customs(customs: &[(&str, &str, &str)]) -> App {
+    let mut app = sidebar_app();
+    let mut kinds = crate::model::registry::Registry::builtin().kinds().to_vec();
+    for (group, kind, plural) in customs {
+        let mut k = kinds[0].clone();
+        (k.group, k.kind, k.plural) = ((*group).into(), (*kind).into(), (*plural).into());
+        (k.singular, k.short_names) = (kind.to_lowercase(), Vec::new());
+        kinds.push(k);
+    }
+    app.update(AppEvent::Discovered { kinds, fresh: true });
+    app
+}
+
+fn resources_panel(app: &mut App, h: u16) -> Vec<String> {
+    let buf = buffer_at(app, theme::Palette::dark(), 160, h);
+    let left = (0..h).map(|y| buf_line(&buf, y).chars().take(30).collect::<String>());
+    let inside = left.skip_while(|l| !l.contains("Resources")).skip(1).take_while(|l| !l.contains('╰'));
+    inside.map(|l| l.trim_matches('│').trim_end().to_owned()).collect()
+}
+
+const ARGO: [(&str, &str, &str); 2] =
+    [("argoproj.io", "Rollout", "rollouts"), ("argoproj.io", "Application", "applications")];
+
+#[test]
+fn sidebar_lists_the_custom_kinds_below_the_fixed_ones() {
+    let panel = resources_panel(&mut sidebar_app(), 40);
+    assert!(!panel.iter().any(|l| l.contains("Custom") || l.contains("CRDs")), "none served: {panel:?}");
+    let mut app = with_customs(&ARGO);
+    let panel = resources_panel(&mut app, 40);
+    assert_eq!(panel[11], "  Events");
+    assert_eq!(panel[12], format!(" ─ Custom {}", "─".repeat(17)));
+    assert_eq!(panel[13..16], ["  Applications", "  Rollouts", "  CRDs"]);
+    keys(&mut app, ":rollouts\n");
+    let panel = resources_panel(&mut app, 40);
+    assert_eq!(panel[13..16], ["  Applications", "▍ Rollouts", "  CRDs"], "marked, in its place");
+    keys(&mut app, ":crd\n");
+    assert_eq!(resources_panel(&mut app, 40)[15], "▍ CRDs");
+}
+
+#[test]
+fn sidebar_keeps_the_custom_kinds_opened_last_when_they_do_not_fit() {
+    let names: Vec<(String, String)> = (10..40).map(|i| (format!("Thing{i}"), format!("thing{i}"))).collect();
+    let customs: Vec<_> = names.iter().map(|(k, p)| ("example.com", k.as_str(), p.as_str())).collect();
+    let mut app = with_customs(&customs);
+    keys(&mut app, ":thing30\n");
+    keys(&mut app, ":thing25\n");
+    let panel = resources_panel(&mut app, 40);
+    let shown = panel.len() - 14;
+    assert_eq!(panel[13..16], ["▍ Thing25", "  Thing30", "  Thing10"], "{panel:?}");
+    assert_eq!(*panel.last().unwrap(), format!("  +{} more  :crd", 30 - shown));
+    // Too short for any: the fixed ones only, without a heading.
+    let panel = resources_panel(&mut app, 24);
+    assert!(!panel.iter().any(|l| l.contains("Custom") || l.contains("more")), "{panel:?}");
+}
+
+#[test]
+fn sidebar_tells_a_custom_kind_from_a_builtin_of_the_same_name() {
+    let mut app = with_customs(&[("serving.knative.dev", "Service", "services")]);
+    keys(&mut app, ":services.serving.knative.dev\n");
+    let panel = resources_panel(&mut app, 40);
+    assert_eq!(panel[7], "  Services", "the builtin is not marked: {panel:?}");
+    assert!(panel[13].starts_with("▍ Services · serving.knat"), "{panel:?}");
+}
+
 fn log_rows(screen: &str) -> Vec<String> {
     screen.lines().map(|l| l.trim_matches(|c| c == '│' || c == ' ' || c == '"').to_owned()).collect()
 }

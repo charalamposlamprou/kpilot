@@ -1055,6 +1055,8 @@ pub struct App {
     pub history_prev: Option<usize>,
     /// The first views that commands replaced, for `esc`; see `trail`.
     trail: Vec<trail::Place>,
+    /// The custom kinds opened, the last first, for the sidebar: full names.
+    pub recent_custom: Vec<String>,
     /// Unix seconds, refreshed every tick; ages are drawn against it.
     pub now: i64,
     /// The latest instant a tick or row update brought; change highlights
@@ -1146,6 +1148,7 @@ impl App {
             history_pos: 0,
             history_prev: None,
             trail: Vec::new(),
+            recent_custom: Vec::new(),
             now: age::now(),
             clock: None,
             page: 20,
@@ -4007,6 +4010,12 @@ impl App {
         parent: Option<String>,
     ) -> Effect {
         let namespace = if kind.namespaced { namespace } else { None };
+        if kind.is_custom() {
+            let name = kind.full_name();
+            self.recent_custom.retain(|r| *r != name);
+            self.recent_custom.insert(0, name);
+            self.recent_custom.truncate(MAX_HISTORY);
+        }
         let columns = Arc::new(ColumnSet::for_kind(&kind));
         let params =
             WatchParams { namespace: namespace.clone(), label_selector: selector.clone(), field_selector: None };

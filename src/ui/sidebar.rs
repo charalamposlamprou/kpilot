@@ -1,6 +1,7 @@
 //! The sidebar: three stacked panels left of the main view. The context
-//! (name, cluster, k8s version), the fixed list of resources with the top
-//! view's kind marked, and the namespaces on 0-9.
+//! (name, cluster, k8s version), the resources (a fixed list, then the custom
+//! ones the cluster serves) with the top view's kind marked, and the
+//! namespaces on 0-9.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -73,15 +74,55 @@ pub(super) fn resource_count(app: &App, is: impl Fn(&ResourceKind) -> bool) -> O
     })
 }
 
-/// The plural name of what the top view shows, if it is one of the list.
-fn top_kind(app: &App) -> Option<&str> {
+/// What a row of the Resources panel stands for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Item<'a> {
+    Pulses,
+    /// One of Kubernetes' own, by its plural.
+    Builtin(&'a str),
+    /// By its full name's parts, as plurals repeat across groups.
+    Custom {
+        group: &'a str,
+        plural: &'a str,
+    },
+}
+
+impl<'a> Item<'a> {
+    fn of(kind: &'a ResourceKind) -> Self {
+        if kind.is_custom() {
+            Item::Custom { group: &kind.group, plural: &kind.plural }
+        } else {
+            Item::Builtin(&kind.plural)
+        }
+    }
+}
+
+/// What the top view shows, whether or not the panel lists it.
+fn top_item(app: &App) -> Option<Item<'_>> {
     match app.top()? {
-        View::Pulses(_) => Some("pulses"),
-        View::Table(t) if t.mode == TableMode::Resource && t.parent.is_none() => Some(t.kind.plural.as_str()),
-        View::Text(t) if matches!(t.what, TextKind::Describe | TextKind::Yaml { .. }) => Some(&t.target.kind.plural),
-        View::Logs(_) => Some("pods"),
+        View::Pulses(_) => Some(Item::Pulses),
+        View::Table(t) if t.mode == TableMode::Resource && t.parent.is_none() => Some(Item::of(&t.kind)),
+        View::Text(t) if matches!(t.what, TextKind::Describe | TextKind::Yaml { .. }) => Some(Item::of(&t.target.kind)),
+        View::Logs(_) => Some(Item::Builtin("pods")),
         _ => None,
     }
+}
+
+/// The custom kinds to list in `room` rows, and how many are left out. All
+/// of them by name; when they don't fit, those opened last come first.
+fn custom_kinds(app: &App, room: usize) -> (Vec<&ResourceKind>, usize) {
+    let mut kinds: Vec<&ResourceKind> = app.registry.kinds().iter().filter(|k| k.is_custom()).collect();
+    kinds.sort_by(|a, b| (&a.plural, &a.group).cmp(&(&b.plural, &b.group)));
+    let left_out = kinds.len().saturating_sub(room);
+    if left_out > 0 {
+        let recent = |k: &ResourceKind| {
+            let name = k.full_name();
+            app.recent_custom.iter().position(|r| *r == name).unwrap_or(usize::MAX)
+        };
+        kinds.sort_by_cached_key(|k| recent(k));
+        kinds.truncate(room);
+    }
+    (kinds, left_out)
 }
 
 pub fn draw(buf: &mut Buffer, area: Rect, app: &App) {
@@ -137,31 +178,67 @@ fn draw_context(buf: &mut Buffer, area: Rect, app: &App) {
 
 fn draw_resources(buf: &mut Buffer, area: Rect, app: &App) {
     let inner = panel(buf, area, " Resources  : ");
-    let top = top_kind(app);
-    for (i, (kind, label)) in RESOURCES.iter().enumerate().take(inner.height as usize) {
-        let row = Rect { y: inner.y + i as u16, height: 1, ..inner };
-        let selected = top == Some(*kind);
-        let (text, bar) = if selected {
-            (theme::cursor(Health::Ok), theme::cursor_tint(theme::cursor_bar()))
-        } else {
-            (Style::new(), Style::new())
-        };
-        let count = if *kind == "pulses" { None } else { resource_count(app, |k| k.plural == *kind) };
-        let count = count.map(|n| n.to_string()).unwrap_or_default();
-        let room = (inner.width as usize).saturating_sub(2 + count.width() + usize::from(!count.is_empty()));
-        let label = fit(label, room);
-        let pad = (inner.width as usize).saturating_sub(1 + 1 + label.width() + count.width() + 1);
-        let sub = if selected { theme::cursor_tint(theme::label()) } else { theme::label() };
-        Line::from(vec![
-            Span::styled(if selected { "▍" } else { " " }, bar),
-            Span::styled(" ", text),
-            Span::styled(label, text),
-            Span::styled(" ".repeat(pad), text),
-            Span::styled(count, sub),
-            Span::styled(" ", text),
-        ])
-        .render(row, buf);
+    let top = top_item(app);
+    let put = |buf: &mut Buffer, i: usize, item: Item, label: &str| {
+        if i < inner.height as usize {
+            let row = Rect { y: inner.y + i as u16, height: 1, ..inner };
+            let count = resource_count(app, |k| Item::of(k) == item).map(|n| n.to_string()).unwrap_or_default();
+            draw_item(buf, row, label, &count, top == Some(item));
+        }
+    };
+    for (i, (plural, label)) in RESOURCES.into_iter().enumerate() {
+        let item = if plural == "pulses" { Item::Pulses } else { Item::Builtin(plural) };
+        put(buf, i, item, label);
     }
+    // Below them a heading, the custom kinds and the CRDs themselves, where
+    // at least one of the kinds fits.
+    let room = (inner.height as usize).saturating_sub(RESOURCES.len() + 2);
+    if room == 0 {
+        return;
+    }
+    let (kinds, left_out) = custom_kinds(app, room);
+    if kinds.is_empty() {
+        return;
+    }
+    let heading = RESOURCES.len();
+    let rule = "─".repeat((inner.width as usize).saturating_sub(" ─ Custom  ".width()));
+    Line::from(vec![
+        Span::styled(" ─ ", theme::border()),
+        Span::styled("Custom", theme::sub()),
+        Span::styled(format!(" {rule}"), theme::border()),
+    ])
+    .render(Rect { y: inner.y + heading as u16, height: 1, ..inner }, buf);
+    let labels: Vec<String> = kinds.iter().map(|k| k.plural_label()).collect();
+    for (i, (k, label)) in kinds.iter().zip(&labels).enumerate() {
+        // The group only where the name alone could be another's.
+        let twice = labels.iter().filter(|l| *l == label).count() > 1 || RESOURCES.iter().any(|(_, l)| l == label);
+        let label = if twice { format!("{label} · {}", k.group) } else { label.clone() };
+        put(buf, heading + 1 + i, Item::of(k), &label);
+    }
+    let last = if left_out > 0 { format!("+{left_out} more  :crd") } else { "CRDs".to_owned() };
+    put(buf, heading + 1 + kinds.len(), Item::Builtin("customresourcedefinitions"), &last);
+}
+
+/// A row of the Resources panel: the label left, the count right.
+fn draw_item(buf: &mut Buffer, row: Rect, label: &str, count: &str, selected: bool) {
+    let (text, bar) = if selected {
+        (theme::cursor(Health::Ok), theme::cursor_tint(theme::cursor_bar()))
+    } else {
+        (Style::new(), Style::new())
+    };
+    let width = row.width as usize;
+    let label = fit(label, width.saturating_sub(2 + count.width() + usize::from(!count.is_empty())));
+    let pad = width.saturating_sub(1 + 1 + label.width() + count.width() + 1);
+    let sub = if selected { theme::cursor_tint(theme::label()) } else { theme::label() };
+    Line::from(vec![
+        Span::styled(if selected { "▍" } else { " " }, bar),
+        Span::styled(" ", text),
+        Span::styled(label, text),
+        Span::styled(" ".repeat(pad), text),
+        Span::styled(count.to_owned(), sub),
+        Span::styled(" ", text),
+    ])
+    .render(row, buf);
 }
 
 fn draw_namespaces(buf: &mut Buffer, area: Rect, app: &App) {
