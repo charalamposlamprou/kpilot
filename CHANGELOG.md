@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.58.0 — A crowded sidebar keeps its resources and its namespace keys
+- Namespace keys stay put: with `1`-`9` all taken, a new namespace gets the key of the one you used longest ago, and the others keep theirs.
+- The sidebar says how many namespaces it doesn't show, as in `+34 more  :ns`.
+- In a short window the sidebar keeps all its usual resources, and shortens the namespaces instead.
+
 ## v0.57.0 — New CRDs appear while kpilot runs
 - A CRD added to the cluster (or deleted) while kpilot runs shows in the sidebar and in `:` a moment later, without a restart. If you may not watch CRDs, kpilot asks the cluster again when you type a name it doesn't know.
 
