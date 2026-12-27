@@ -10,6 +10,7 @@
 pub mod background;
 mod browse;
 mod clipboard;
+mod discovery;
 mod forward;
 mod logstream;
 mod suspend;
@@ -360,6 +361,7 @@ async fn event_loop(
         polls: HashMap::new(),
         usage_logged: Arc::default(),
         version: None,
+        discovery: None,
         feeds: HashMap::new(),
         rollout_feeds: HashMap::new(),
         follow: None,
@@ -827,6 +829,8 @@ struct Executor {
     usage_logged: Arc<AtomicBool>,
     /// The server version fetch of the current cluster.
     version: Option<JoinHandle<()>>,
+    /// What the current cluster serves, read and followed.
+    discovery: Option<JoinHandle<()>>,
     /// What started each view's feed (a watch, a history, a log stream),
     /// and its Rollouts watch: run again on a cluster the kubeconfig moved,
     /// so the views carry on there.
@@ -1237,7 +1241,7 @@ impl Executor {
         // The feeds only: a one-off fetch (an Xray's) finishes where it began.
         let fed: Vec<JoinHandle<()>> = self.feeds.keys().filter_map(|v| self.tasks.remove(v)).collect();
         let rollouts = self.rollouts.drain().flat_map(|(_, by_ns)| by_ns.into_values());
-        for h in fed.into_iter().chain(rollouts).chain(self.version.take()) {
+        for h in fed.into_iter().chain(rollouts).chain(self.version.take()).chain(self.discovery.take()) {
             h.abort();
         }
         self.cluster = cluster;
@@ -1293,30 +1297,11 @@ impl Executor {
                 }
             }
             Effect::Discover => {
-                tokio::spawn(async move {
-                    let path = cache::discovery_path(&cluster.info().context);
-                    let cached = path.as_ref().and_then(cache::load);
-                    let had_cache = cached.is_some();
-                    if let Some(kinds) = cached {
-                        let _ = tx.send(AppEvent::Discovered { kinds, fresh: false });
-                    }
-                    let started = std::time::Instant::now();
-                    match cluster.discover().await {
-                        Ok(kinds) => {
-                            tracing::info!(kinds = kinds.len(), took = ?started.elapsed(), "discovery");
-                            if let Some(path) = &path {
-                                cache::save(path, &kinds);
-                            }
-                            let _ = tx.send(AppEvent::Discovered { kinds, fresh: true });
-                        }
-                        Err(e) => {
-                            tracing::warn!("discovery: {e}");
-                            // With a cache, completion still works: no flash, but a
-                            // start resource it lacks still needs resolving.
-                            let _ = tx.send(AppEvent::DiscoveryFailed { error: e.to_string(), quiet: had_cache });
-                        }
-                    }
-                });
+                // Tracked, so a context switch silences the old cluster's.
+                let path = cache::discovery_path(&cluster.info().context);
+                if let Some(old) = self.discovery.replace(tokio::spawn(discovery::run(cluster, path, tx))) {
+                    old.abort();
+                }
             }
             Effect::ListNamespaces { context, kind } => {
                 tokio::spawn(async move {
@@ -1961,7 +1946,7 @@ impl Executor {
         for h in others.chain(rollouts) {
             h.abort();
         }
-        if let Some(h) = self.version.take() {
+        for h in self.version.take().into_iter().chain(self.discovery.take()) {
             h.abort();
         }
         self.feeds.clear();
@@ -3587,6 +3572,7 @@ mod tests {
             polls: HashMap::new(),
             usage_logged: Arc::default(),
             version: None,
+            discovery: None,
             feeds: HashMap::new(),
             rollout_feeds: HashMap::new(),
             follow: None,

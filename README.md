@@ -419,7 +419,10 @@ or finished, or when that container has terminated and the pod won't restart it.
 Secrets are never shown decoded unless you ask: tables show their type and
 key count, YAML masks every value (and kubectl's last-applied copy of them),
 describe shows sizes, and `x` decodes only after a confirmation. Tables stay fast with 5,000+ pods. Discovery is cached in
-`$XDG_CACHE_HOME/kpilot/<context>/`, so CRDs complete from the first keypress.
+`$XDG_CACHE_HOME/kpilot/<context>/`, so CRDs complete from the first keypress. A CRD added or deleted
+while kpilot runs shows in the sidebar and in `:` a moment later (it watches only the
+CRDs' metadata, not their schemas). Without permission to watch CRDs, kpilot asks the
+cluster again when you type a name it doesn't know.
 
 Port-forwards listen on `127.0.0.1` only and run in the background: they
 survive navigation and stop on a `:ctx` switch and on exit. Once the listener

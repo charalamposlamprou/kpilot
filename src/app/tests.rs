@@ -849,6 +849,35 @@ fn unknown_start_resource_waits_for_discovery() {
 }
 
 #[test]
+fn an_unknown_name_is_asked_about_only_where_crds_are_not_watched() {
+    let builtin = || AppEvent::Discovered { kinds: Registry::builtin().kinds().to_vec(), fresh: true };
+    let mut a = app();
+    assert!(a.run("ct all").is_empty());
+    assert_eq!(flashed(&a), "unknown resource \"ct\"");
+
+    let mut a = app();
+    a.update(AppEvent::CrdsUnwatched);
+    assert!(matches!(&a.run("ct all /x")[..], [Effect::Discover]));
+    assert!(a.flash.is_none() && a.in_flight.len() == 1);
+    // The cached answer comes first and decides nothing.
+    a.update(AppEvent::Discovered { kinds: Registry::builtin().kinds().to_vec(), fresh: false });
+    assert_eq!(a.in_flight.len(), 1);
+    a.update(AppEvent::Discovered { kinds: with_crontab(), fresh: true });
+    let t = top_table(&a);
+    assert_eq!((t.kind.plural.as_str(), t.model.filter().map(|f| f.raw.as_str())), ("crontabs", Some("x")));
+    assert!(a.in_flight.is_empty() && a.history.last().unwrap().starts_with("ct all"));
+
+    // A typo is one after all, and isn't asked about for ever.
+    for answer in [builtin(), AppEvent::DiscoveryFailed { error: "no".into(), quiet: true }] {
+        a.run("nope");
+        assert!(a.update(answer).is_empty());
+        assert_eq!(flashed(&a), "unknown resource \"nope\"");
+        assert!(a.in_flight.is_empty());
+    }
+    assert!(a.update(builtin()).is_empty());
+}
+
+#[test]
 fn start_resource_found_in_the_cache_opens_at_once() {
     let (mut app, _) = started(Some("ct"), false);
     let effects = app.update(AppEvent::Discovered { kinds: with_crontab(), fresh: false });
