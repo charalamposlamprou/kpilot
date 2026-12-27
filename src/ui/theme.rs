@@ -273,6 +273,11 @@ pub fn chip() -> Style {
     }
 }
 
+/// A key named in running text, and a kind's short name.
+pub fn key_text() -> Style {
+    Style::new().fg(current().key_fg)
+}
+
 /// The brand chip in the top bar.
 pub fn brand() -> Style {
     let p = current();

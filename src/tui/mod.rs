@@ -1494,6 +1494,25 @@ impl Executor {
                     old.abort();
                 }
             }
+            Effect::Fetch { view, target, what: TextKind::Describe } => {
+                tokio::spawn(async move {
+                    let result = tokio::time::timeout(REQUEST_TIMEOUT, async {
+                        let obj = cluster
+                            .get(&target.kind, target.namespace.as_deref(), &target.name)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        let uid = obj.metadata.uid.clone().unwrap_or_default();
+                        let events = cluster.events_for(target.namespace.as_deref(), &uid).await.unwrap_or_else(|e| {
+                            tracing::warn!("events for {}: {e}", target.label());
+                            Vec::new()
+                        });
+                        Ok(Box::new(render::describe::document(&obj, &events, age::now())))
+                    })
+                    .await
+                    .unwrap_or_else(|_| Err("timed out".into()));
+                    let _ = tx.send(AppEvent::Described { view, result });
+                });
+            }
             Effect::Fetch { view, target, what } => {
                 tokio::spawn(async move {
                     let text = tokio::time::timeout(REQUEST_TIMEOUT, async {
@@ -1508,15 +1527,7 @@ impl Executor {
                             TextKind::Drift => Err("a drift view is fetched with its app".into()),
                             TextKind::Helm(_) => Err("a Helm document is read with FetchRelease".into()),
                             TextKind::Yaml { reveal } => render::yaml::render(&obj, reveal),
-                            TextKind::Describe => {
-                                let uid = obj.metadata.uid.clone().unwrap_or_default();
-                                let events =
-                                    cluster.events_for(target.namespace.as_deref(), &uid).await.unwrap_or_else(|e| {
-                                        tracing::warn!("events for {}: {e}", target.label());
-                                        Vec::new()
-                                    });
-                                Ok(render::describe::render(&obj, &events, age::now()))
-                            }
+                            TextKind::Describe => Err("a describe is fetched as a document".into()),
                         }
                     })
                     .await

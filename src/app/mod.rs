@@ -44,6 +44,7 @@ use crate::model::revisions::{self, WorkloadKind};
 use crate::model::rollout::RollbackTarget;
 use crate::model::row::{Health, Row, RowRef};
 use crate::model::table::{Sort, SortKey, TableModel};
+use crate::render::describe::Document;
 use crate::state::Remembered;
 use command::{Command, NsArg};
 use keymap::Action;
@@ -294,7 +295,12 @@ pub enum AppEvent {
         view: ViewId,
         details: Result<Vec<helm::ReleaseDetail>, String>,
     },
-    /// YAML or describe output.
+    /// A described object, for its describe view.
+    Described {
+        view: ViewId,
+        result: Result<Box<Document>, String>,
+    },
+    /// YAML, and the other views made of text.
     Text {
         view: ViewId,
         text: Result<String, String>,
@@ -1732,6 +1738,16 @@ impl App {
                     self.dirty = true;
                 }
             }
+            AppEvent::Described { view, result } => {
+                if let Some(View::Text(t)) = self.views.iter_mut().find(|v| v.id() == view) {
+                    t.loading = false;
+                    match result {
+                        Ok(doc) => t.set_document(*doc),
+                        Err(e) => t.error = Some(e),
+                    }
+                    self.dirty = true;
+                }
+            }
             AppEvent::CanIAnswer { context, text, level } => {
                 if context == self.info.context {
                     self.flash_at(level, text);
@@ -2628,16 +2644,7 @@ impl App {
                     TableMode::Containers { .. } => vec![row.name.clone()],
                     _ => row.containers.to_vec(),
                 };
-                let (namespace, pod) = (row.namespace.clone(), target.name.clone());
-                return match self.guard_one(GuardAction::Shell, &target) {
-                    None => Vec::new(),
-                    Some(None) => self.shell(namespace, pod, containers),
-                    Some(typed) => {
-                        let lines = vec![format!("Open a shell in {}?", target.label())];
-                        self.confirm("Shell", lines, "Shell", typed, Pending::Shell { namespace, pod, containers });
-                        Vec::new()
-                    }
-                };
+                return self.pod_shell(target, containers);
             }
             Action::ShellOrScale if workload(&kind) => {
                 let current = current_replicas(&kind, &row, &t.model);
@@ -2985,6 +2992,9 @@ impl App {
         let Some(View::Text(t)) = self.views.last_mut() else { return Vec::new() };
         let page = t.height.max(1) as isize;
         match action {
+            Action::Logs | Action::ShellOrScale | Action::Yaml | Action::Explain if t.what == TextKind::Describe => {
+                return self.described_key(action);
+            }
             Action::Back => {
                 if t.search.is_some() {
                     t.search = None;
@@ -3049,6 +3059,58 @@ impl App {
             _ => {}
         }
         Vec::new()
+    }
+
+    /// `l`, `s`, `y` or `X` in a describe: as on the object in its table.
+    fn described_key(&mut self, action: Action) -> Vec<Effect> {
+        let Some(View::Text(t)) = self.views.last() else { return Vec::new() };
+        let (view, target) = (t.id, t.target.clone());
+        let pod = target.kind.is("", "pods");
+        match action {
+            Action::Yaml => self.push_text(target, TextKind::Yaml { reveal: false }),
+            Action::Explain if target.kind.is("", "events") => {
+                self.flash_info("an event has nothing to explain");
+                Vec::new()
+            }
+            Action::Explain => self.push_explain(target),
+            Action::Logs if pod => {
+                vec![Effect::FetchManaged { view, target: Box::new(target), then: ManagedAction::Logs }]
+            }
+            Action::Logs => {
+                self.flash_info("logs are for pods and containers");
+                Vec::new()
+            }
+            _ if !pod => {
+                self.flash_info("a shell is for pods and containers");
+                Vec::new()
+            }
+            _ if self.readonly => {
+                self.flash_warn("read-only mode: changes are disabled");
+                Vec::new()
+            }
+            _ => {
+                // Not read yet: its containers aren't known.
+                let Some(containers) = t.described.as_ref().map(|d| d.doc.containers.clone()) else {
+                    return Vec::new();
+                };
+                self.pod_shell(target, containers)
+            }
+        }
+    }
+
+    /// A shell in `pod`, unless a guardrail refuses it or asks first.
+    fn pod_shell(&mut self, target: ObjectRef, containers: Vec<String>) -> Vec<Effect> {
+        let guard = self.guard_one(GuardAction::Shell, &target);
+        let lines = vec![format!("Open a shell in {}?", target.label())];
+        let (namespace, pod) = (target.namespace.unwrap_or_default(), target.name);
+        match guard {
+            None => Vec::new(),
+            Some(None) => self.shell(namespace, pod, containers),
+            Some(typed) => {
+                self.confirm("Shell", lines, "Shell", typed, Pending::Shell { namespace, pod, containers });
+                Vec::new()
+            }
+        }
     }
 
     fn logs_action(&mut self, action: Action) -> Vec<Effect> {
@@ -4527,9 +4589,11 @@ impl App {
             error: None,
             top: 0,
             height: 20,
-            wrap: false,
+            // Its columns are narrow, so nothing is cut off unless `w` asks.
+            wrap: what == TextKind::Describe,
             search: None,
             reveal_match: false,
+            described: None,
             helm: None,
         }));
         vec![Effect::Fetch { view: id, target: Box::new(target), what }]
@@ -4590,6 +4654,7 @@ impl App {
             wrap: false,
             search: None,
             reveal_match: false,
+            described: None,
             helm: None,
         }));
         Some(vec![Effect::FetchDrift { view: id, app: Box::new(app), target: Box::new(target) }])
