@@ -1,25 +1,25 @@
 class Kpilot < Formula
   desc "A fast, keyboard-driven terminal UI for Kubernetes"
   homepage "https://github.com/charalamposlamprou/kpilot"
-  version "0.59.0"
+  version "0.59.1"
   if OS.mac?
     if Hardware::CPU.arm?
-      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.59.0/kpilot-aarch64-apple-darwin.tar.xz"
-      sha256 "055d460f1d7ec117bc3f6774f4353ac44a20f24cd7b61bc34d700ebfb9e103d3"
+      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.59.1/kpilot-aarch64-apple-darwin.tar.xz"
+      sha256 "730b7b0f1947dcf410b2fa673eb1c8713f7e539fe97180aa654a6d458f8de31c"
     end
     if Hardware::CPU.intel?
-      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.59.0/kpilot-x86_64-apple-darwin.tar.xz"
-      sha256 "a6448ce94562865c793bde0b5ef3c0077b19ebf5518807cee60ea0c2b5f6f45e"
+      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.59.1/kpilot-x86_64-apple-darwin.tar.xz"
+      sha256 "c58a331fe13edfe7737f05145546c46d562f5c45f89d09ef4a5850e3ea509336"
     end
   end
   if OS.linux?
     if Hardware::CPU.arm?
-      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.59.0/kpilot-aarch64-unknown-linux-musl.tar.xz"
-      sha256 "9e6a558593e5d27a85b7a7d383c6a897ca3708a1069913646d66e790a1071494"
+      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.59.1/kpilot-aarch64-unknown-linux-musl.tar.xz"
+      sha256 "c306e0b74b0e78d96388311877107a9d464a3026e2d4ba92502a843639327e6b"
     end
     if Hardware::CPU.intel?
-      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.59.0/kpilot-x86_64-unknown-linux-gnu.tar.xz"
-      sha256 "934f3a3d1d21600e617dffc093295548d3ec83b4619c92c4c1145d0bf12e6fa6"
+      url "https://github.com/charalamposlamprou/kpilot/releases/download/v0.59.1/kpilot-x86_64-unknown-linux-gnu.tar.xz"
+      sha256 "30c1f3017d0e3e2786d075ba0f5de9702de6c308f416b2951a077ff8f22a580f"
     end
   end
   license "MIT"
