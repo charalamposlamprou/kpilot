@@ -3296,7 +3296,7 @@ fn a_config_read_from_the_old_location_is_flashed_once_at_start() {
     let flash = app.flash.as_ref().unwrap();
     assert_eq!(flash.level, FlashLevel::Warn);
     let new = dir.join("kpilot").join("config.toml");
-    assert_eq!(flash.text, format!("config read from {}; move it to {}", old.display(), new.display()));
+    assert_eq!(flash.text, format!("config read from {}; copy it to {}", old.display(), new.display()));
     assert_eq!(app.config_path.as_deref(), Some(old.as_path()), ":config saves back to the old file");
     let _ = std::fs::remove_dir_all(dir);
 }
