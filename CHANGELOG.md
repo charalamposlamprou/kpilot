@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.54.0 — Logs and pulses match the design
+- Logs show the selected container's tab in the accent colour, and what `window`, `wrap` and `timestamps` are set to, at the right of the tabs (in the title for one container or on a narrow terminal).
+- Log timestamps are short: `08:21:44.102` (UTC), with the date in front unless it is today's.
+- Pretty-printed JSON logs (`J`) line up: a green `INFO`, error messages in red, and the `key=value` details in a column of their own. With timestamps on, a line shows one time, not two.
+- Pulses says when the cluster last sent a change, and its headline counts pending pods apart from progressing ones and says when all nodes are ready.
+- Pulses gives each tile's bar its own line where the screen is tall enough, and names the objects of warnings in colour.
+
 ## v0.53.0 — Describe and the command popup match the design
 - Describe is laid out as in the design: the overview and conditions, a card per container (red-framed when it fails) and the events, newest first, with a pod's status and restarts at the top right. It has two columns on a wide terminal, one on a narrow one, for every kind. Long text wraps within its column; `w` cuts it instead.
 - In describe, `l` (pods), `y` and `X` open the object's logs, YAML and explain, and `s` a shell (pods).
