@@ -12,7 +12,7 @@ use tokio::sync::Notify;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::{AbortHandle, JoinSet};
 
-use super::logstream::{self, Sink, Source};
+use super::logstream::{self, LastLine, Sink, Source};
 use crate::app::workload_logs::{Workload, WorkloadEvent};
 use crate::app::{AppEvent, LogEvent, ViewId};
 use crate::cluster::{Cluster, LogOpts, LogTarget, WatchEvent, WatchParams};
@@ -65,7 +65,7 @@ pub async fn run(
         next_source: 0,
         counted: (0, 0),
         told: HashSet::new(),
-        name_stuck: false,
+        first_lines_in: false,
     };
     f.say(WorkloadEvent::Started);
     let first_lines = tokio::time::sleep(FIRST_LINES);
@@ -80,7 +80,7 @@ pub async fn run(
                 Some(event) => f.rollout_event(event),
                 None => rollout_events = stream::pending().boxed(),
             },
-            () = &mut first_lines, if !f.name_stuck => f.name_stuck = true,
+            () = &mut first_lines, if !f.first_lines_in => f.first_lines_in = true,
             Some(ended) = f.streams.join_next_with_id() => {
                 // One that was aborted is forgotten already.
                 if let Ok((id, (uid, container))) = ended {
@@ -117,7 +117,7 @@ struct Follower {
     /// The notes said, so as not to repeat one with every event.
     told: HashSet<String>,
     /// [`FIRST_LINES`] have passed.
-    name_stuck: bool,
+    first_lines_in: bool,
 }
 
 struct Pod {
@@ -128,8 +128,9 @@ struct Pod {
     /// Containers that log no more.
     done: HashSet<String>,
     sources: HashMap<String, u16>,
-    /// When its streams were closed for newer pods: they go on from there.
-    closed_at: Option<String>,
+    /// Each container's last line: closed for newer pods, it goes on from
+    /// there. By the node's clock, as this machine's may be off.
+    last: HashMap<String, LastLine>,
 }
 
 struct Stream {
@@ -138,23 +139,35 @@ struct Stream {
     gone: Arc<Notify>,
 }
 
-impl Pod {
-    fn finished(&self) -> bool {
-        self.info.containers.iter().take(MAX_STREAMS).all(|c| self.done.contains(&c.name))
-    }
-}
-
 impl Follower {
     fn say(&self, event: WorkloadEvent) {
         // Without anyone to hear it, this task is about to be aborted.
         let _ = self.tx.send(AppEvent::WorkloadLog { view: self.view, event });
     }
 
-    /// Says `text` unless it was said already.
-    fn note_once(&mut self, text: String) {
-        if self.told.insert(text.clone()) {
+    /// Says `text` unless something was said `about` that already.
+    fn note_once(&mut self, about: String, text: String) {
+        if self.told.insert(about) {
             self.say(WorkloadEvent::Note(text));
         }
+    }
+
+    /// Names the containers that can't start, of every pod: one left out
+    /// isn't seen otherwise.
+    fn name_stuck(&mut self) {
+        let mut stuck = Vec::new();
+        for pod in self.pods.values() {
+            let several = pod.info.containers.len() > 1;
+            for c in &pod.info.containers {
+                let Some(reason) = &c.stuck else { continue };
+                // The kubelet goes back and forth between these two.
+                let cause = if reason == "ErrImagePull" { "ImagePullBackOff" } else { reason };
+                let container = if several { format!("/{}", c.name) } else { String::new() };
+                let text = format!("{}{container} can't start: {reason}", short_name(&pod.info.name));
+                stuck.push((format!("{} {} {cause}", pod.info.uid, c.name), text));
+            }
+        }
+        stuck.into_iter().for_each(|(about, text)| self.note_once(about, text));
     }
 
     fn pod_event(&mut self, event: WatchEvent) {
@@ -176,7 +189,8 @@ impl Follower {
             }
             WatchEvent::Delete(o) => self.remove(&LogPod::of(&o).uid),
             WatchEvent::Error(e) | WatchEvent::Forbidden(e) => {
-                self.note_once(format!("new pods may be missing: {e}"));
+                let text = format!("new pods may be missing: {e}");
+                self.note_once(text.clone(), text);
             }
         }
     }
@@ -197,7 +211,7 @@ impl Follower {
             open: HashMap::new(),
             done: HashSet::new(),
             sources: HashMap::new(),
-            closed_at: None,
+            last: HashMap::new(),
         };
         self.pods.insert(pod.info.uid.clone(), pod);
     }
@@ -230,7 +244,8 @@ impl Follower {
             WatchEvent::InitDone => self.roles_known = true,
             WatchEvent::Error(e) | WatchEvent::Forbidden(e) => {
                 self.roles_known = true;
-                self.note_once(format!("the pods' roles may be out of date: {e}"));
+                let text = format!("the pods' roles may be out of date: {e}");
+                self.note_once(text.clone(), text);
             }
             // Deleted: its pods go too, with the roles they had.
             WatchEvent::Init | WatchEvent::Delete(_) => {}
@@ -248,7 +263,9 @@ impl Follower {
     /// Closes the streams of pods that have to give way, and opens those of
     /// the pods chosen, as their containers start.
     fn open_and_close(&mut self) {
-        let candidates: Vec<_> = self.pods.values().filter(|p| !p.finished()).map(|p| (&p.info, p.role)).collect();
+        // A finished pod keeps its place: the older ones coming after it would
+        // go below its lines, and push them out.
+        let candidates: Vec<_> = self.pods.values().map(|p| (&p.info, p.role)).collect();
         let chosen = choose(&candidates, MAX_STREAMS);
         let mut said = Vec::new();
         for (uid, pod) in self.pods.iter_mut().filter(|(uid, _)| !chosen.contains(*uid)) {
@@ -257,21 +274,13 @@ impl Follower {
             }
             tracing::debug!(uid, "log streams closed for newer pods");
             pod.open.drain().for_each(|(_, s)| s.abort.abort());
-            pod.closed_at = Some(k8s_openapi::jiff::Timestamp::now().to_string());
             said.push(WorkloadEvent::Closed { pod: pod.info.name.clone() });
         }
-        let mut stuck = Vec::new();
         for uid in &chosen {
             let Some(pod) = self.pods.get_mut(uid) else { continue };
-            let several = pod.info.containers.len() > 1;
             for c in pod.info.containers.iter().take(MAX_STREAMS) {
                 if pod.open.contains_key(&c.name) || pod.done.contains(&c.name) {
                     continue;
-                }
-                let name = short_name(&pod.info.name);
-                if let Some(reason) = c.stuck.as_ref().filter(|_| self.name_stuck) {
-                    let container = if several { format!("/{}", c.name) } else { String::new() };
-                    stuck.push(format!("{name}{container} can't start: {reason}"));
                 }
                 // Those just closed, or of a deleted pod, still count.
                 if !c.started || self.streams.len() >= MAX_STREAMS {
@@ -282,11 +291,7 @@ impl Follower {
                     self.next_source = source.saturating_add(1);
                     source
                 });
-                let mut opts = self.opts.clone();
-                if let Some(at) = &pod.closed_at {
-                    (opts.tail_lines, opts.since_seconds) = (None, None);
-                    opts.since_time = Some(at.clone());
-                }
+                let last = pod.last.entry(c.name.clone()).or_default().clone();
                 let joined = WorkloadEvent::Joined {
                     source,
                     pod: pod.info.name.clone(),
@@ -304,7 +309,7 @@ impl Follower {
                 };
                 let gone = Arc::new(Notify::new());
                 let ends_as = (uid.clone(), c.name.clone());
-                let stream = until_gone(sink, self.cluster.clone(), target, opts, gone.clone());
+                let stream = until_gone(sink, self.cluster.clone(), target, self.opts.clone(), last, gone.clone());
                 let abort = self.streams.spawn(async move {
                     stream.await;
                     ends_as
@@ -313,9 +318,10 @@ impl Follower {
             }
         }
         said.into_iter().for_each(|event| self.say(event));
-        stuck.into_iter().for_each(|text| self.note_once(text));
-        let open = self.pods.iter().filter(|(uid, p)| chosen.contains(*uid) || p.finished()).count();
-        let count = (open, self.pods.len());
+        if self.first_lines_in {
+            self.name_stuck();
+        }
+        let count = (chosen.len(), self.pods.len());
         if std::mem::replace(&mut self.counted, count) != count {
             self.say(WorkloadEvent::Count { open: count.0, total: count.1 });
         }
@@ -324,13 +330,20 @@ impl Follower {
 
 /// One container's stream; stopped [`LAST_LINES`] after its pod was deleted
 /// if it hasn't ended by then.
-async fn until_gone(sink: Sink, cluster: Arc<dyn Cluster>, target: LogTarget, opts: LogOpts, gone: Arc<Notify>) {
+async fn until_gone(
+    sink: Sink,
+    cluster: Arc<dyn Cluster>,
+    target: LogTarget,
+    opts: LogOpts,
+    last: LastLine,
+    gone: Arc<Notify>,
+) {
     let last_lines = async {
         gone.notified().await;
         tokio::time::sleep(LAST_LINES).await;
     };
     tokio::select! {
-        () = logstream::stream(sink.clone(), cluster, target, opts) => {}
+        () = logstream::stream(sink.clone(), cluster, target, opts, last) => {}
         () = last_lines => {
             sink.send(LogEvent::Ended { error: None, how: String::new() });
         }
@@ -510,8 +523,49 @@ mod tests {
             said.extend(r.said().await);
         }
         assert!(said.iter().any(|s| s.contains(" p14 ")), "{said:#?}");
-        let since = r.cluster.log_calls.lock().unwrap().iter().filter(|o| o.since_time.is_some()).count();
-        assert!(since > 0, "from where it was closed, not its tail again");
+        // From its last line on, by the node's clock, and not that one again.
+        assert!(!said.iter().any(|s| s.contains("from p14")), "{said:#?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pods_that_cannot_start_do_not_close_running_ones() {
+        let mut r = start(cluster((0..60).map(|i| pod(&format!("p{i:02}"), i, "h"))), "deploy");
+        r.said().await;
+        for i in 0..25 {
+            let mut w = waiting(&format!("n{i:02}"), "ErrImagePull");
+            w.metadata.creation_timestamp = pod("x", 100 + i, "h").metadata.creation_timestamp;
+            r.cluster.push("pods", WatchEvent::Apply(w.clone()));
+            // The kubelet goes back and forth between the two.
+            w.data["status"] = waiting("x", "ImagePullBackOff").data["status"].clone();
+            r.cluster.push("pods", WatchEvent::Apply(w));
+        }
+        let mut said = r.said().await;
+        for _ in 0..4 {
+            said.extend(r.said().await);
+        }
+        assert_eq!(said.iter().filter(|s| s.starts_with("closed")).count(), 0, "{said:#?}");
+        has(&said, "20/85");
+        // Though left out, they say why, once.
+        assert_eq!(said.iter().filter(|s| s.contains("n07 can't start")).count(), 1, "{said:#?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_finished_job_shows_its_newest_pods() {
+        let done = |i: u32| {
+            let mut p = pod(&format!("j{i:03}"), i, "h");
+            p.data["spec"]["restartPolicy"] = json!("Never");
+            p.data["status"] = json!({"phase": "Succeeded", "containerStatuses": [{"name": "app",
+                "state": {"terminated": {"exitCode": 0, "reason": "Completed"}}}]});
+            p
+        };
+        let mut r = start(cluster((0..100).map(done)), "job");
+        let mut said = Vec::new();
+        for _ in 0..10 {
+            said.extend(r.said().await);
+        }
+        assert_eq!(r.streams_opened(), MAX_STREAMS);
+        assert!(said.iter().any(|s| s.contains(" j099 ")) && !said.iter().any(|s| s.contains(" j079 ")), "{said:#?}");
+        assert_eq!(said.iter().rfind(|s| s.ends_with("/100")).unwrap(), "20/100");
     }
 
     #[tokio::test(start_paused = true)]

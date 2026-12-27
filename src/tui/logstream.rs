@@ -1,7 +1,7 @@
 //! Feeds a log view: batches lines, and when a followed stream drops (a
 //! kubelet restart, a proxy timeout) reopens it where it left off.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -214,7 +214,7 @@ pub async fn stream_all_logs(
     let streams = containers.into_iter().zip(0..=u8::MAX).map(|(container, source)| {
         let target = LogTarget { container: Some(container), ..target.clone() };
         let sink = Sink { view, source: Source::Container(source), tx: tx.clone() };
-        stream(sink, cluster.clone(), target, opts.clone())
+        stream(sink, cluster.clone(), target, opts.clone(), LastLine::default())
     });
     futures::future::join_all(streams).await;
 }
@@ -229,13 +229,18 @@ pub async fn stream_logs(
     opts: LogOpts,
     tx: UnboundedSender<AppEvent>,
 ) {
-    stream(Sink { view, source: Source::Only, tx }, cluster, target, opts).await;
+    stream(Sink { view, source: Source::Only, tx }, cluster, target, opts, LastLine::default()).await;
 }
 
-pub(super) async fn stream(sink: Sink, cluster: Arc<dyn Cluster>, target: LogTarget, opts: LogOpts) {
+/// The last line a stream sent, for one opened later to go on from there.
+pub(super) type LastLine = Arc<Mutex<Option<String>>>;
+
+/// `resume`: goes on after the line in it, if any, and leaves its own there.
+pub(super) async fn stream(sink: Sink, cluster: Arc<dyn Cluster>, target: LogTarget, opts: LogOpts, resume: LastLine) {
     let view = sink.view;
     let resumable = opts.follow && !opts.previous;
-    let mut last: Option<String> = None;
+    let mut last: Option<String> = resume.lock().unwrap().clone();
+    let resumed = last.is_some();
     let mut backoff = BACKOFF_START;
     let mut first = true;
     // Lines shown at the last timestamp: a replay may start anywhere in them.
@@ -263,7 +268,7 @@ pub(super) async fn stream(sink: Sink, cluster: Arc<dyn Cluster>, target: LogTar
         let reopened = !first;
         first = false;
         let mut marked = !reopened || !ever_delivered;
-        let mut replaying = reopened;
+        let mut replaying = reopened || resumed;
         let mut delivered = false;
         let mut batch: Vec<String> = Vec::new();
         let mut deadline: Option<tokio::time::Instant> = None;
@@ -307,12 +312,14 @@ pub(super) async fn stream(sink: Sink, cluster: Arc<dyn Cluster>, target: LogTar
                     if !sink.send(LogEvent::Lines(std::mem::take(&mut batch))) {
                         return;
                     }
+                    resume.lock().unwrap().clone_from(&last);
                 }
             }
         };
         if !batch.is_empty() && !sink.send(LogEvent::Lines(batch)) {
             return;
         }
+        resume.lock().unwrap().clone_from(&last);
         if !resumable || error.as_deref().is_some_and(is_not_found) {
             // Previous logs end with why that container ended, told before
             // the end so the view can jump to the cause knowing it.

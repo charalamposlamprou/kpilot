@@ -462,8 +462,9 @@ log keys work as on a pod.
 
 The pods are watched while the view is open: new ones join once they have started, and those that
 go say so, which lets you follow a rollout from start to finish. At most 20 streams are open at
-once (a pod takes one per container). With more, the newest pods show, some of each role, and the
-title says so (`20 of 34 pods`); a newer pod takes the place of the oldest.
+once (a pod takes one per container). With more, the newest pods that have started show, some of each
+role, and the title says so (`20 of 34 pods`); a newer one takes the place of the oldest once it
+has started. A finished pod keeps its place, so a big finished Job shows its newest pods.
 
 ### Metrics
 

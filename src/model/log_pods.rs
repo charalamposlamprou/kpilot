@@ -73,6 +73,11 @@ impl LogPod {
         }
     }
 
+    /// It has logs to show.
+    fn started(&self) -> bool {
+        self.containers.iter().any(|c| c.started)
+    }
+
     /// The streams it takes.
     pub fn streams(&self) -> usize {
         self.containers.len().clamp(1, MAX_STREAMS)
@@ -81,16 +86,17 @@ impl LogPod {
 
 /// The pods to stream (by uid) within `limit` streams: the newest, taking
 /// turns between the roles, so that many new canaries can't hide the
-/// stable pods.
+/// stable pods. Those that haven't started only get what the others leave:
+/// they have nothing to show yet, and may never have.
 pub fn choose(pods: &[(&LogPod, Option<&str>)], limit: usize) -> HashSet<String> {
     let mut sorted = pods.to_vec();
     sorted.sort_by(|(a, _), (b, _)| b.created.cmp(&a.created).then_with(|| a.name.cmp(&b.name)));
     // How many of its role are newer: the newest of each role come first.
-    let mut seen: HashMap<Option<&str>, usize> = HashMap::new();
-    let mut turns: Vec<(usize, &LogPod)> = Vec::new();
+    let mut seen: HashMap<(bool, Option<&str>), usize> = HashMap::new();
+    let mut turns: Vec<((bool, usize), &LogPod)> = Vec::new();
     for (pod, role) in sorted {
-        let turn = seen.entry(role).or_default();
-        turns.push((*turn, pod));
+        let turn = seen.entry((pod.started(), role)).or_default();
+        turns.push(((!pod.started(), *turn), pod));
         *turn += 1;
     }
     turns.sort_by_key(|(turn, _)| *turn);
@@ -204,6 +210,18 @@ mod tests {
         assert_eq!(chosen(&pods, 5), ["p3", "p4"], "two streams each");
         // One that takes every stream there is still shows.
         assert_eq!(chosen(&[(pod("big", 1, 30), None)], MAX_STREAMS), ["big"]);
+    }
+
+    #[test]
+    fn pods_that_have_not_started_get_what_the_others_leave() {
+        let mut pods: Vec<_> = (0..4).map(|i| (pod(&format!("old{i}"), i, 1), None)).collect();
+        for i in 0..3 {
+            let mut p = pod(&format!("new{i}"), 100 + i, 1);
+            p.containers[0].started = false;
+            pods.push((p, None));
+        }
+        assert_eq!(chosen(&pods, 4), ["old0", "old1", "old2", "old3"]);
+        assert_eq!(chosen(&pods, 5), ["new2", "old0", "old1", "old2", "old3"]);
     }
 
     #[test]
