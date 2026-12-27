@@ -376,7 +376,7 @@ doesn't fit, it is a single line. `?` lists every key.
 | `N` `A` `S` `P` `C` `M` (shift) | sort by name, age, status, namespace, CPU, memory; again to reverse |
 | `j`/`k`, `↑`/`↓`, `pgup`/`pgdn`, `g`/`G` | move |
 | `←` / `→`, `shift-←` / `shift-→` | in a table with columns out of sight (the title shows `‹` / `›`): scroll the columns sideways, NAME (and NAMESPACE) pinned / jump to either end |
-| `esc` | clear the filter (then faults), then back |
+| `esc` | clear the filter (then labels, then faults), then back: out of a view, and from the first one to what the last `:` command replaced, with its namespace, filter and sort. Not across contexts |
 | `q`, `ctrl-c` | quit |
 
 Below the view, the breadcrumb says where you are (too long, it loses its

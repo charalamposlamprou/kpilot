@@ -11,5 +11,5 @@ expression: out
 "│ w2      ● Ready     <none>                0  v1.35.0    172.18.0.4     25h                       │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " nodes                                                                                              "
-"  enter  pods   /  filter  │  E  events    y  yaml │  r  drain  │  ?  all keys                      "
-"  :  command    ^z  faults │  X  explain   d  desc │  u  cordon │  q  quit          kpilot v10.10.10"
+"  enter  pods   /  filter   ^z  faults  │  E  events  │  r  drain  │  ?  all keys                   "
+"  :  command    esc  back   space  mark │  X  explain │  u  cordon │  q  quit       kpilot v10.10.10"

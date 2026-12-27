@@ -1759,6 +1759,66 @@ fn history_toggle_from_the_start_view_goes_back_to_it() {
 }
 
 #[test]
+fn esc_goes_back_through_what_commands_replaced() {
+    let mut a = app();
+    let esc = |a: &mut App| a.update(key(KeyCode::Esc));
+    assert!(esc(&mut a).is_empty() && !a.can_go_back(), "nowhere to go from the start");
+    a.run("po shop /web");
+    a.top_table().unwrap().model.set_faults_only(true);
+    a.run("deploy all");
+    a.run("pulses");
+    a.run("svc default");
+    a.run("helm");
+    assert_eq!(top_table(&a).mode, TableMode::Releases);
+
+    esc(&mut a);
+    assert_eq!(top_table(&a).title(), "services(default)");
+    // Pulses was over the deployments: both come back.
+    esc(&mut a);
+    assert!(matches!(a.top(), Some(View::Pulses(_))));
+    assert_eq!((a.views.len(), a.namespace.clone()), (2, None));
+    esc(&mut a);
+    assert_eq!(top_table(&a).title(), "deployments(all)");
+    let effects = esc(&mut a);
+    assert!(effects.iter().any(|e| matches!(e, Effect::Unwatch(_))), "the replaced watch stops");
+    let t = top_table(&a);
+    assert_eq!((t.kind.plural.as_str(), a.namespace.as_deref()), ("pods", Some("shop")));
+    assert_eq!(t.model.filter().map(|f| f.raw.as_str()), Some("web"));
+    assert!(t.model.faults_only());
+    // The filter, the faults, then the view it started with.
+    esc(&mut a);
+    esc(&mut a);
+    esc(&mut a);
+    assert_eq!(top_table(&a).title(), "pods(default)");
+    assert!(!a.can_go_back());
+    assert_eq!(a.history[a.history_pos], "pods default");
+    a.update(key(KeyCode::Char(']')));
+    assert_eq!(top_table(&a).kind.plural, "pods");
+    assert_eq!(a.namespace.as_deref(), Some("shop"), "`]` goes on from there");
+}
+
+#[test]
+fn esc_keeps_the_label_selector_and_skips_the_view_on_screen() {
+    let mut a = app();
+    a.run("po -l app=web");
+    a.run("svc");
+    a.run("svc");
+    a.update(key(KeyCode::Esc));
+    assert_eq!(top_table(&a).label_filter.as_deref(), Some("app=web"));
+    assert_eq!(top_table(&a).kind.plural, "pods");
+}
+
+#[test]
+fn esc_never_leads_to_another_context() {
+    let mut a = app();
+    a.run("svc");
+    assert!(a.can_go_back());
+    let info = ClusterInfo { context: "other".into(), ..FakeCluster::info() };
+    a.context_switched(info, Vec::new(), Settings::default(), Remembered::default());
+    assert!(!a.can_go_back());
+}
+
+#[test]
 fn history_toggle_does_nothing_without_a_previous_view() {
     let mut a = app();
     assert!(a.update(key(KeyCode::Char('-'))).is_empty());
