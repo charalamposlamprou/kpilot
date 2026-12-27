@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.61.0 — Roll a Helm release back with ctrl-l
+- `ctrl-l` on an older revision in a Helm release's history rolls the release back to it. It first says how the chart changes, how many values and which objects, then asks. It runs `helm`, which must be installed.
+
 ## v0.60.0 — The logs of a whole workload in one view
 - `l` on a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, Argo Rollout or Service shows the logs of all its pods in one view, merged by time. Each line starts with its pod.
 - On an Argo Rollout each line also says stable or canary (active or preview for blue-green), so you can compare them. `c` shows one role or one pod at a time, and `/canary` works too.
