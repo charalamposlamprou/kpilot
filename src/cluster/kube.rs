@@ -1,6 +1,6 @@
 //! [`Cluster`] backed by a real API server.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,6 +12,7 @@ use futures::stream::{self, BoxStream};
 use futures::{AsyncBufReadExt, StreamExt, TryStreamExt, future};
 use k8s_openapi::api::authorization::v1::{ResourceAttributes, SelfSubjectAccessReview, SelfSubjectAccessReviewSpec};
 use k8s_openapi::api::core::v1::{Event, Node, Pod};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{APIGroupList, GroupVersionForDiscovery};
 use kube::api::{
     AttachParams, AttachedProcess, DeleteParams, EvictParams, ListParams, LogParams, Patch, PatchParams, PostParams,
     PropagationPolicy, TerminalSize,
@@ -990,12 +991,12 @@ impl KubeCluster {
     }
 
     /// Discovery for servers without the aggregated endpoint: one request
-    /// per group, all at once.
+    /// per group and version, all at once.
     async fn discover_per_group(&self) -> Result<Vec<ResourceKind>, ClusterError> {
         let client = &self.client;
         let mut lists = vec![("v1".to_owned(), client.list_core_api_resources("v1").await?)];
         let groups = client.list_api_groups().await?;
-        let versions = groups.groups.iter().filter_map(|g| g.preferred_version.as_ref().or(g.versions.first()));
+        let versions = group_versions(&groups).into_iter();
         let fetched = future::join_all(versions.map(|gv| async move {
             (gv.group_version.clone(), client.list_api_group_resources(&gv.group_version).await)
         }))
@@ -1024,7 +1025,7 @@ impl KubeCluster {
                 });
             }
         }
-        Ok(kinds)
+        Ok(once(kinds))
     }
 }
 
@@ -1062,21 +1063,42 @@ fn usage_of(kind: UsageKind, obj: &DynamicObject) -> Usage {
     }
 }
 
-/// Each group's preferred (first) version's resources.
+/// Every version of every group, each group's preferred one first.
+fn group_versions(groups: &APIGroupList) -> Vec<&GroupVersionForDiscovery> {
+    let mut out: Vec<&GroupVersionForDiscovery> = Vec::new();
+    for g in &groups.groups {
+        for v in g.preferred_version.iter().chain(&g.versions) {
+            if !out.iter().any(|o| o.group_version == v.group_version) {
+                out.push(v);
+            }
+        }
+    }
+    out
+}
+
+/// Each kind once: from the first version that has it, so the preferred
+/// one. Some are only in another (Prometheus's `v1alpha1`).
+fn once(mut kinds: Vec<ResourceKind>) -> Vec<ResourceKind> {
+    let mut seen = HashSet::new();
+    kinds.retain(|k| seen.insert(k.full_name()));
+    kinds
+}
+
+/// The resources of every group's versions (a group lists its preferred
+/// one first).
 fn from_aggregated<'a>(groups: impl Iterator<Item = &'a APIGroupDiscovery>) -> Vec<ResourceKind> {
     let mut kinds = Vec::new();
     for g in groups {
         let group = g.metadata.as_ref().and_then(|m| m.name.clone()).unwrap_or_default();
-        let Some(v) = g.versions.first() else { continue };
-        let Some(version) = v.version.clone() else { continue };
-        for r in &v.resources {
+        let versions = g.versions.iter().filter_map(|v| Some((v, v.version.clone()?)));
+        for (r, version) in versions.flat_map(|(v, version)| v.resources.iter().map(move |r| (r, version.clone()))) {
             let (Some(plural), Some(kind)) = (&r.resource, r.response_kind.as_ref().and_then(|k| k.kind.clone()))
             else {
                 continue;
             };
             kinds.push(ResourceKind {
                 group: group.clone(),
-                version: version.clone(),
+                version,
                 singular: r.singular_resource.clone().unwrap_or_else(|| kind.to_lowercase()),
                 kind,
                 plural: plural.clone(),
@@ -1086,7 +1108,7 @@ fn from_aggregated<'a>(groups: impl Iterator<Item = &'a APIGroupDiscovery>) -> V
             });
         }
     }
-    kinds
+    once(kinds)
 }
 
 /// A 404 as the server says it (`pods "web" not found`), not kube's dump of the whole status.
@@ -1125,6 +1147,55 @@ mod tests {
     }
 
     use super::*;
+
+    /// A group whose versions hold different kinds, as Prometheus's does:
+    /// `scrapeconfigs` is in `v1alpha1` alone.
+    #[test]
+    fn a_kind_only_an_older_version_has_is_found_and_the_preferred_version_wins() {
+        let resource = |plural: &str, kind: &str| {
+            serde_json::json!({"resource": plural, "responseKind": {"group": "", "version": "", "kind": kind},
+                "scope": "Namespaced", "singularResource": kind.to_lowercase(), "verbs": ["list", "watch"]})
+        };
+        let group = |name: &str, versions: serde_json::Value| -> APIGroupDiscovery {
+            serde_json::from_value(serde_json::json!({"metadata": {"name": name}, "versions": versions})).unwrap()
+        };
+        let groups = [
+            group(
+                "monitoring.coreos.com",
+                serde_json::json!([
+                    {"version": "v1", "resources": [resource("probes", "Probe")]},
+                    {"version": "v1alpha1", "resources": [resource("probes", "Probe"), resource("scrapeconfigs", "ScrapeConfig")]},
+                ]),
+            ),
+            // The same plural in another group is another kind.
+            group("example.com", serde_json::json!([{"version": "v1", "resources": [resource("probes", "Probe")]}])),
+        ];
+        let found: Vec<_> =
+            from_aggregated(groups.iter()).iter().map(|k| format!("{} {}", k.full_name(), k.version)).collect();
+        assert_eq!(
+            found,
+            [
+                "probes.monitoring.coreos.com v1",
+                "scrapeconfigs.monitoring.coreos.com v1alpha1",
+                "probes.example.com v1"
+            ]
+        );
+    }
+
+    /// The same, asked group by group on an older server.
+    #[test]
+    fn every_version_of_a_group_is_asked_the_preferred_first() {
+        let groups: APIGroupList = serde_json::from_value(serde_json::json!({"groups": [
+            {"name": "monitoring.coreos.com",
+             "versions": [{"groupVersion": "monitoring.coreos.com/v1alpha1", "version": "v1alpha1"},
+                          {"groupVersion": "monitoring.coreos.com/v1", "version": "v1"}],
+             "preferredVersion": {"groupVersion": "monitoring.coreos.com/v1", "version": "v1"}},
+            {"name": "apps", "versions": [{"groupVersion": "apps/v1", "version": "v1"}]}
+        ]}))
+        .unwrap();
+        let versions: Vec<_> = group_versions(&groups).iter().map(|v| v.group_version.as_str()).collect();
+        assert_eq!(versions, ["monitoring.coreos.com/v1", "monitoring.coreos.com/v1alpha1", "apps/v1"]);
+    }
 
     #[test]
     fn metrics_paths() {
