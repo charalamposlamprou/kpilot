@@ -3,7 +3,7 @@ source: src/ui/tests.rs
 expression: screen
 ---
 " kpilot   dev  ns shop  dev · dev                                                             ● live"
-"╭ logs shop/web-1 paused · G to follow +3 new follow timestamps wrap ──────────────────────────────╮"
+"╭ Logs · shop/web-1 paused · G to follow +3 new wrap off timestamps off ───────────────────────────╮"
 "│line 22                                                                                           │"
 "│line 23                                                                                           │"
 "│line 24                                                                                           │"

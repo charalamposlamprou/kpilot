@@ -336,7 +336,7 @@ doesn't fit, it is a single line. `?` lists every key.
 | `enter` | open: a workload's or service's pods, a namespace's pods, a node's pods (in every namespace), a pod's containers, a container's logs, a CRD's objects, a context |
 | `y` / `d` | YAML / describe: the overview and conditions, a card per container (red-framed when it fails) and the events, newest first; in two columns where the panel has 100 or more. A Secret's values and a container's literal `env` values are never shown (a variable from a Secret or ConfigMap names its source). `/` searches, `n`/`N` jump between matches, `w` wraps (describe starts wrapped). In describe, `l` (pods), `y` and `X` open the object's logs, YAML and explain, `s` a shell (pods), `e` edits |
 | `x` | in a table of workloads, pods, Services, Argo CD Applications, Secrets, ConfigMaps, PVCs or ServiceAccounts, or on such a resource among an Argo CD app's resources (a child app: its tree): Xray, how the object relates, as a tree (see [Xray](#xray)). In a Secret's YAML: reveal the decoded values (asks first); again to mask |
-| `l` / `p` | logs / previous logs of a pod or container. On a pod with several containers, `l` opens all of them in one view (init containers and sidecars too; the `kubectl.kubernetes.io/default-container` annotation only puts its container first): each line starts with its container's name, padded and coloured, earlier lines merged in time order, and an `— install exited (Completed, code 0) —` line when one ends. There, `c` cycles all → one container → the next, and `/` matches the container name too. One container is always reachable from the pod's containers view (`enter`, then `l`). `p` opens the container that restarted (init containers and sidecars count), asks among them (latest to end first, with how each ended) when several did, and says so when none has. In logs: `f` follow (scrolling up pauses, the title counts the new lines; `G` or `f` follows again), `t` timestamps, `w` wrap, `/` filter, `!` only warnings and errors (with `/` too), `1`-`5` the last 1m, 5m, 15m, 1h, 6h, `0` the tail again, plain lines are coloured amber (warnings) or red (errors) by the same rules as `!`, where a logfmt `level=` or a JSON `level` decides when present, `J` pretty-print JSON lines (`LEVEL message key=value`, the level coloured; the filter and `!` still match the raw line) |
+| `l` / `p` | logs / previous logs of a pod or container. On a pod with several containers, `l` opens all of them in one view (init containers and sidecars too; the `kubectl.kubernetes.io/default-container` annotation only puts its container first): each line starts with its container's name, padded and coloured, earlier lines merged in time order, and an `— install exited (Completed, code 0) —` line when one ends. There, `c` cycles all → one container → the next, and `/` matches the container name too. One container is always reachable from the pod's containers view (`enter`, then `l`). `p` opens the container that restarted (init containers and sidecars count), asks among them (latest to end first, with how each ended) when several did, and says so when none has. In logs: `f` follow (scrolling up pauses, the title counts the new lines; `G` or `f` follows again), `t` timestamps (`08:21:44.102`, UTC, with the date unless it is today's), `w` wrap, `/` filter, `!` only warnings and errors (with `/` too), `1`-`5` the last 1m, 5m, 15m, 1h, 6h, `0` the tail again, plain lines are coloured amber (warnings) or red (errors) by the same rules as `!`, where a logfmt `level=` or a JSON `level` decides when present, `J` pretty-print JSON lines (`LEVEL message key=value`, the level coloured, the `key=value`s in a column of their own; the filter and `!` still match the raw line) |
 | `X` | explain (not on events): what is wrong with the object, worst first (pods; deployments, statefulsets, daemonsets, replicasets; jobs, cronjobs; PVCs; nodes; recent Warning events for anything else). A headline gives the status and readiness, findings are grouped (containers, scheduling, owner/rollout, volumes, other) with a count in the title, and the last hour's Warning events follow as recent evidence (UTC times, at most 20, then `… N more`). Among the findings: a crash loop or failing init container with its last exit code and restarts, a container that restarted in the last 10 minutes (an older restart shows as an info line, `last restarted 72m ago (Error, exit code 20)`, not counted as a finding, for at most three pods of a workload), and a pod's claims that aren't Bound with the claim's own problem (`ProvisioningFailed: …`); an init container still running after 30 s (`init container wait-for-db still running for 12m; app waits for it`; not a native sidecar), and a run that failed without a restart (a Job's pod); a crashed, failing, stopped or restarted run (crash loops first, older restarts last; three at most) adds its last lines as `last output:`. Exit 137 says what kills (`killed by its liveness probe` with the probe's `checks:` line, as one finding, when its liveness probe is failing; else `killed (SIGKILL) — a failed liveness probe, the node out of memory, or a kill from inside`), exit 143 `stopped (SIGTERM)`; a pod that has ended has no ready count in its headline (`Pod/x is Completed on node`). A pod that can't be scheduled says why in numbers and names (`requests cpu 64, memory 512Gi; largest node allows cpu 8, memory 7.6Gi`, a `nodeSelector` label no node has, `node <n>: taint …:NoSchedule not tolerated`, `node <n>: cordoned`); a failing probe shows what it checks (`checks: GET :8080/healthz every 5s, fails after 3`, `nothing accepts connections on 10.244.1.15:8080 — the app may listen on another port, or only on localhost`, then the ports the container declares); out of memory shows the memory limit and request. A recent-evidence entry a finding already quotes is one line, `(see above)`. `enter` describes what a finding points at (on a restart it opens the previous logs; on a recent-evidence row, the events), `l` the logs, `E` the events, `r` refreshes, `w` wraps |
 | `D` | drift, on a resource among an Argo CD app's resources or an app's explain finding about one: the fields Argo CD set that differ live now, against what it last applied (see [Argo CD and Argo Rollouts](#argo-cd-and-argo-rollouts)). `:diff` does the same. In a Helm release's history: what changed between two revisions; there `m`, `n` and `v` show a revision's manifest, notes and values (see [Workload and Helm history](#workload-and-helm-history)). Works with `--readonly` |
 | `[` / `]` / `-` | back / forward through the resource commands you typed at `:` (up to 50, repeats stored once); `-` jumps to the view you were on before your last move, and again to return |
@@ -630,33 +630,35 @@ it is, without writing a pod manifest:
 ### Pulses
 
 `:pulses [namespace|all]` (or `:pulse`) answers "is anything wrong here, and where?" on one screen, for the
-current namespace (`pulses(apps)`), or every namespace when the scope is all (`pulses(all)`):
+current namespace (`Pulses · apps`), or every namespace when the scope is all (`Pulses · all
+namespaces`). The top right says when the cluster last sent a change:
 
 ```
-╭ pulses(all) ─────────────────────────────────────────────────────────────────╮
-│2 failing · 3 progressing · 1 node not ready  (Rollouts still loading…)       │
+╭ Pulses · all namespaces ───────────────────────────────────── updated 0s ago ╮
+│2 failing · 2 progressing · 1 pending · 1 node not ready  (Rollouts still load│
 │CPU 42% MEM 54% · busiest CPU node-a 90% · MEM node-b 88%                     │
 │                                                                              │
-│Nodes 4 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇  Pods 10 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇  Deployments 3 ▇▇▇▇▇▇▇▇▇▇  │
-│✓2 ◐1 ✗1                  ✓7 ◐1 ✗1 ●1               ✓2 ◐1                     │
-│not ready 1 cordoned 1    pending 1 ↻1/1h …                                   │
-│StatefulSets 0            DaemonSets 2 ▇▇▇▇▇▇▇▇▇▇▇  Jobs 2 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇  │
+▌Nodes 4 ━━━━━━━━━━━━━━━━  Pods 10 ━━━━━━━━━━━━━━━━  Deployments 3 ━━━━━━━━━━  │
+▌✓2 ◐1 ✗1                  ✓7 ◐1 ✗1 ●1               ✓2 ◐1                     │
+▌not ready 1 cordoned 1    pending 1 ↻1/1h …                                   │
+│StatefulSets 0            DaemonSets 2 ━━━━━━━━━━━  Jobs 2 ━━━━━━━━━━━━━━━━━  │
 │                          ✓2                        ✗1 ●1                     │
-│CronJobs 2 ▇▇▇▇▇▇▇▇▇▇▇▇▇  PVCs 3 ▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇▇  Argo CD apps no access    │
+│CronJobs 2 ━━━━━━━━━━━━━  PVCs 3 ━━━━━━━━━━━━━━━━━  Argo CD apps no access    │
 │✓2                        ✓2 ◐1                                               │
 │suspended 1 active 1      pending 1 bound 2                                   │
 │Rollouts …                                                                    │
 │                                                                              │
-│Warnings (last hour)  4                                                       │
-│BackOff ×12           pod/apps/api-crash   Back-off restarting failed con…  2m│
-│FailedScheduling ×3   pod/apps/worker-new  0/4 nodes are available: 1 nod…  9m│
-│BackoffLimitExceeded  job/apps/migrate     Job has reached the specified … 25m│
-│NodeNotReady          node/node-d          Node node-d status is now: Nod… 40m│
+│Warnings · last hour  4                                                       │
+│▲ BackOff ×12           pod/apps/api-crash   Back-off restarting failed c…  2m│
+│▲ FailedScheduling ×3   pod/apps/worker-new  0/4 nodes are available: 1 n…  9m│
+│▲ BackoffLimitExceeded  job/apps/migrate     Job has reached the specifie… 25m│
+│▲ NodeNotReady          node/node-d          Node node-d status is now: N… 40m│
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ```
 
-- **The headline** counts what the tiles count: `All healthy`, or the failing, progressing
-  and not-ready nodes, worst first, each in its colour, then the kinds still loading. A
+- **The headline** counts what the tiles count: `All healthy`, or the failing, the progressing,
+  the pending pods (not counted as progressing too) and the not-ready nodes, or `all 6 nodes ready`,
+  each in its colour, then the kinds still loading. A
   cordoned node is shown on the Nodes tile but not counted in the headline: cordoning is a
   choice, not a fault.
 - **Node use**, with metrics-server: the cluster's CPU and memory (summed use over summed
@@ -664,7 +666,7 @@ current namespace (`pulses(apps)`), or every namespace when the scope is all (`p
   poll; `no metrics-server` without it.
 - **A tile per kind**: Nodes (cluster-wide), Pods, Deployments, StatefulSets, DaemonSets,
   Jobs, CronJobs, PVCs, and Argo CD apps and Rollouts when their CRDs are served. Each has its
-  total and a bar of the shares, its counts by the health the tables colour rows by (`✓` ok,
+  total and a bar of the shares (on a line of its own where the screen is tall enough), its counts by the health the tables colour rows by (`✓` ok,
   `◐` progressing, `✗` failing, `●` done), and its own breakdown, problems first so a
   narrow tile drops only the benign ones: nodes not ready and cordoned; pods pending,
   restarted in the last hour (`↻N/1h`) and running; CronJobs suspended and active; PVCs

@@ -3,8 +3,8 @@ source: src/ui/tests.rs
 expression: screen
 ---
 " kpilot   dev  ns shop  dev · dev                                                                                 ● live"
-"╭ logs shop/web-1 · all containers follow timestamps wrap ──────────────────────────────────────────────── ● following ╮"
-"│install-otel  node-app   all containers   c next                                                                      │"
+"╭ Logs · shop/web-1 · all containers ───────────────────────────────────────────────────────────────────── ● following ╮"
+"│ install-otel   node-app   all containers  c next                                window tail  wrap off  timestamps off│"
 "│install-otel  npm install @opentelemetry/auto                                                                         │"
 "│install-otel  added 212 packages in 9s                                                                                │"
 "│— install-otel exited (Completed, code 0) —                                                                           │"

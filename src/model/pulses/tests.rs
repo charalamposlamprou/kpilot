@@ -233,6 +233,18 @@ fn zero_parts_are_left_out_and_nodes_pluralise() {
 }
 
 #[test]
+fn pending_pods_are_not_also_progressing_and_ready_nodes_are_said() {
+    let nodes = |n| (TileKind::Nodes, ready(counts(n, 0, 0, vec![("not ready", 0)])));
+    let pods = (TileKind::Pods, ready(counts(5, 3, 0, vec![("pending", 2)])));
+    assert_eq!(headline(&[nodes(6), pods]).0, "1 progressing · 2 pending · all 6 nodes ready");
+    let pods = (TileKind::Pods, ready(counts(5, 1, 0, vec![("pending", 1)])));
+    assert_eq!(headline(&[nodes(1), pods]), ("1 pending · 1 node ready".to_owned(), Health::Warn));
+    // A pending claim is progressing: only pods are said to be pending.
+    let pvcs = (TileKind::Pvcs, ready(counts(1, 1, 0, vec![("pending", 1)])));
+    assert_eq!(headline(&[pvcs]).0, "1 progressing");
+}
+
+#[test]
 fn loading_and_forbidden_tiles_are_left_out_of_the_headline() {
     let tiles = vec![
         (TileKind::Nodes, TileState::Forbidden),
