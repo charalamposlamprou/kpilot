@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.58.1 — Open resources only another API version has
+- Resources that exist only in another version of their API group than the one the cluster prefers can be opened, such as Prometheus's `scrapeconfigs`, `alertmanagerconfigs` and `prometheusagents` (`v1alpha1`). They said `unknown resource`, and `enter` on their CRD said they weren't served.
+
 ## v0.58.0 — A crowded sidebar keeps its resources and its namespace keys
 - Namespace keys stay put: with `1`-`9` all taken, a new namespace gets the key of the one you used longest ago, and the others keep theirs.
 - The sidebar says how many namespaces it doesn't show, as in `+34 more  :ns`.
