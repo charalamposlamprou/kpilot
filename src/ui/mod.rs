@@ -968,7 +968,7 @@ fn key_grid(app: &App) -> KeyGrid {
         Some(View::Table(t)) => {
             let (filtered, faults) = (t.model.filter().is_some(), t.model.faults_only());
             let labelled = t.label_filter.is_some();
-            let esc = (filtered || labelled || faults || app.views.len() > 1).then_some(if filtered {
+            let esc = (filtered || labelled || faults || app.can_go_back()).then_some(if filtered {
                 "clear filter"
             } else if labelled {
                 "clear labels"

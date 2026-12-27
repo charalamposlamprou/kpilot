@@ -10,6 +10,7 @@ pub mod keymap;
 pub mod overlay;
 pub mod prompt;
 mod pulses;
+mod trail;
 pub mod views;
 mod xray;
 
@@ -1052,6 +1053,8 @@ pub struct App {
     pub history_pos: usize,
     /// The entry the user was on before their last move, for `-`.
     pub history_prev: Option<usize>,
+    /// The first views that commands replaced, for `esc`; see `trail`.
+    trail: Vec<trail::Place>,
     /// Unix seconds, refreshed every tick; ages are drawn against it.
     pub now: i64,
     /// The latest instant a tick or row update brought; change highlights
@@ -1142,6 +1145,7 @@ impl App {
             history: Vec::new(),
             history_pos: 0,
             history_prev: None,
+            trail: Vec::new(),
             now: age::now(),
             clock: None,
             page: 20,
@@ -3889,6 +3893,7 @@ impl App {
             }
             Ok(Some(Command::Helm { namespace, filter })) => {
                 let implicit_ns = namespace.is_none();
+                self.leave();
                 let effects = self.open_helm(namespace, filter);
                 if record {
                     // As a resource's: replayed in the namespace it opened in.
@@ -3949,6 +3954,7 @@ impl App {
         labels: Option<String>,
     ) -> Result<Vec<Effect>, String> {
         let kind = self.registry.lookup(name).cloned().ok_or_else(|| format!("unknown resource {name:?}"))?;
+        self.leave();
         let missing = namespace.and_then(|ns| self.scope_to(ns, kind.namespaced));
         let mut effects = self.stop_all();
         let ns = self.namespace.clone();
@@ -4057,12 +4063,13 @@ impl App {
         effect
     }
 
+    /// `esc`: the view below, or from the first one, what a command replaced.
     fn back(&mut self) -> Vec<Effect> {
         if self.views.len() > 1 {
             let v = self.views.pop().expect("checked");
             return unwatch(&v);
         }
-        Vec::new()
+        self.go_back()
     }
 
     /// `0`: all namespaces; `1`-`9`: a remembered one. The table on top is

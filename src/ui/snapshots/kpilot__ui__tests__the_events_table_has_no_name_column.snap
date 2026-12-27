@@ -11,5 +11,5 @@ expression: render(&mut app)
 "│                                                                                                  │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " events(shop)                                       <0> all  <1> shop  <2> default  <3> kube-system "
-"  enter  open   /  filter  │  y  yaml   F  fullscreen │  e  edit    │  ?  all keys                  "
-"  :  command    ^z  faults │  d  desc   c  copy       │  ^d  delete │  q  quit      kpilot v10.10.10"
+"  enter  open   /  filter   ^z  faults  │  y  yaml │  e  edit    │  ?  all keys                     "
+"  :  command    esc  back   space  mark │  d  desc │  ^d  delete │  q  quit         kpilot v10.10.10"
