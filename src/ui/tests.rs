@@ -6924,3 +6924,91 @@ fn a_secrets_describe_names_x() {
         assert!(grid_hint(&app, "x").is_none() && !help_for(&app).iter().any(|(k, _)| *k == "x"));
     }
 }
+
+/// The logs of a workload: a line a second from each pod in turn.
+fn workload_logs(pods: &[(&str, Option<&'static str>)], total: usize) -> App {
+    use crate::app::views::ObjectRef;
+    use crate::app::workload_logs::{Workload, WorkloadEvent};
+    let mut app = app("shop", false);
+    let kind = app.registry.lookup("deploy").unwrap().clone();
+    let target = ObjectRef { kind, namespace: Some("shop".into()), name: "web".into() };
+    let mut view = crate::app::LogView::of_workload(99, Workload { target, selector: "app=web".into() });
+    for (i, (pod, role)) in pods.iter().enumerate() {
+        let source = u16::try_from(i).unwrap();
+        let (pod, container) = (format!("web-7d9f8b6c5-{pod}"), "app".into());
+        view.workload_event(WorkloadEvent::Joined { source, pod, container, role: *role, new: false });
+        let texts = ["GET /cart 200 12ms", "GET /checkout 200 48ms", "level=error msg=\"payment refused\""];
+        let line = |(n, t): (usize, &&str)| format!("2026-12-08T10:00:{:02}.000000000Z {t}", n * pods.len() + i);
+        let lines = texts.iter().enumerate().map(line).collect();
+        view.workload_event(WorkloadEvent::Log { source, event: crate::app::LogEvent::Lines(lines) });
+    }
+    view.workload_event(WorkloadEvent::Count { open: pods.len(), total });
+    app.views.push(View::Logs(view));
+    app
+}
+
+#[test]
+fn a_deployments_logs() {
+    let mut app = workload_logs(&[("x2k4p", None), ("9fjzq", None)], 2);
+    insta::assert_snapshot!("a_deployments_logs_80x24", render_at(&mut app, 80, 24));
+    insta::assert_snapshot!("a_deployments_logs_120x30", render_at(&mut app, 120, 30));
+}
+
+#[test]
+fn a_canary_rollouts_logs() {
+    let mut app = workload_logs(&[("x2k4p", Some("stable")), ("7hq2c", Some("canary"))], 2);
+    insta::assert_snapshot!("a_canary_rollouts_logs_80x24", render_at(&mut app, 80, 24));
+    insta::assert_snapshot!("a_canary_rollouts_logs_120x30", render_at(&mut app, 120, 30));
+    let screen = render_at(&mut app, 80, 24);
+    assert!(screen.contains(" c  pods"), "{screen}");
+    assert!(screen.contains("stable x2k4p  GET /cart") && screen.contains("canary 7hq2c  GET /cart"), "{screen}");
+    // Each pod has its colour, and an error line its tint.
+    let buf = buffer_at(&mut app, theme::Palette::dark(), 80, 24);
+    let ((x1, y1), (x2, y2)) = (find(&buf, "x2k4p  GET"), find(&buf, "7hq2c  GET"));
+    assert_ne!(buf[(x1, y1)].fg, buf[(x2, y2)].fg);
+}
+
+#[test]
+fn pods_left_out_of_a_workloads_logs_show_at_80_columns_whatever_else_does() {
+    let mut app = workload_logs(&[("x2k4p", None), ("9fjzq", None)], 34);
+    if let Some(View::Logs(l)) = app.views.last_mut() {
+        l.target.pod = "a-workload-with-quite-a-long-name-for-its-title".into();
+        l.severe = true;
+    }
+    for paused in [false, true] {
+        if paused {
+            keys(&mut app, "f");
+        }
+        let screen = render_at(&mut app, 80, 24);
+        assert!(screen.lines().take(3).any(|l| l.contains("2 of 34 pods")), "{screen}");
+    }
+}
+
+#[test]
+fn a_wrapped_workload_line_counts_its_prefix() {
+    let mut app = workload_logs(&[("x2k4p", Some("stable"))], 1);
+    if let Some(View::Logs(l)) = app.views.last_mut() {
+        l.wrap = true;
+        let line = format!("2026-12-08T10:01:00.000000000Z {}END", "y".repeat(140));
+        l.push_from(0, vec![line]);
+    }
+    assert!(render_at(&mut app, 80, 24).contains("END"));
+}
+
+#[test]
+fn l_logs_is_named_on_exactly_the_kinds_where_it_works() {
+    let mut app = argo_kinds();
+    let kinds = app.registry.kinds().to_vec();
+    for kind in kinds {
+        keys(&mut app, &format!(":{}\n", kind.full_name()));
+        let Some(View::Table(t)) = app.top() else { panic!("{}", kind.full_name()) };
+        assert_eq!(t.kind.full_name(), kind.full_name());
+        let works = kind.is("", "pods") || crate::model::log_pods::is_workload(&kind);
+        assert_eq!(grid_hint(&app, "l").is_some(), works, "{} in the grid", kind.full_name());
+        let help = help_for(&app);
+        // As the kind's own section says it, not the general one.
+        let said = ["logs, previous logs", "logs of all its pods, in one view"];
+        let named = help.iter().any(|(k, d)| k.starts_with('l') && said.contains(d));
+        assert_eq!(named, works, "{} in ?", kind.full_name());
+    }
+}

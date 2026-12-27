@@ -1,11 +1,12 @@
 //! The Xray view's keys, and opening it: `x` on a table row, `:xray`.
 
+use crate::model::log_pods::is_workload;
 use std::collections::BTreeSet;
 
 use super::command::NsArg;
 use super::keymap::Action;
 use super::prompt::Prompt;
-use super::{App, Effect, LogTarget, ManagedAction, ObjectRef, TableMode, TextKind, View, ViewId, XrayView};
+use super::{App, Effect, LogTarget, ManagedAction, NO_LOGS, ObjectRef, TableMode, TextKind, View, ViewId, XrayView};
 use crate::model::xray::{NodeKind, needs};
 use crate::xray_gather::{Gathered, XrayKinds, XrayRequest, XrayRoot};
 
@@ -163,11 +164,11 @@ impl App {
         match action {
             Action::Enter if target.kind.is("argoproj.io", "applications") => self.open_app_resources(target),
             Action::Enter => vec![Effect::FetchManaged { view, target: Box::new(target), then: ManagedAction::Enter }],
-            Action::Logs if target.kind.is("", "pods") => {
+            Action::Logs if target.kind.is("", "pods") || is_workload(&target.kind) => {
                 vec![Effect::FetchManaged { view, target: Box::new(target), then: ManagedAction::Logs }]
             }
             Action::Logs => {
-                self.flash_info("logs are for pods and containers");
+                self.flash_info(NO_LOGS);
                 Vec::new()
             }
             Action::Explain => self.push_explain(target),

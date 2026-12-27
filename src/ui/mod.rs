@@ -1096,6 +1096,9 @@ fn key_grid(app: &App) -> KeyGrid {
                         look.push(col(MEDIUM, logs));
                     }
                     let mut more = Vec::new();
+                    if kk.logs && !kk.pods {
+                        more.push(hint("l", "logs", MEDIUM));
+                    }
                     if kk.forward {
                         more.push(hint("F", "forward", LOWEST));
                     }
@@ -1105,10 +1108,15 @@ fn key_grid(app: &App) -> KeyGrid {
                     if kk.history {
                         more.push(hint("h", "history", MEDIUM));
                     }
+                    // Beside the logs, so that `c` doesn't keep it out.
+                    let xray_first = kk.logs && !kk.pods && kk.xray;
+                    if xray_first {
+                        more.push(hint("x", "xray", MEDIUM));
+                    }
                     more.push(hint("c", "copy", LOW));
-                    // Ranked by its best key: a history.
-                    look.push(col(if kk.history { MEDIUM } else { LOW }, more));
-                    if kk.xray {
+                    // Ranked by its best key: a workload's logs, a history.
+                    look.extend(pairs(more));
+                    if kk.xray && !xray_first {
                         look.push(col(MEDIUM, [hint("x", "xray", MEDIUM)]));
                     }
                     change.extend(change_cols(kk));
@@ -1136,7 +1144,7 @@ fn key_grid(app: &App) -> KeyGrid {
             } else if !matches!(t.what, TextKind::WhatsNew | TextKind::CanI) {
                 if matches!(t.what, TextKind::Describe { .. }) {
                     let kind = help::KindKeys::of(&t.target.kind);
-                    if kind.pods {
+                    if kind.logs {
                         look.push(col(HIGH, [h("l", "logs")]));
                     }
                     let mut more = vec![h("y", "yaml")];
@@ -1167,11 +1175,15 @@ fn key_grid(app: &App) -> KeyGrid {
         }
         Some(View::Logs(l)) => {
             let esc = if l.filter.is_some() { "clear filter" } else { "back" };
-            mv.extend([
-                col(ALWAYS, [command, hint("esc", esc, ALWAYS)]),
-                col(HIGH, [h("/", "filter"), hint("!", "warn+", MEDIUM)]),
-                col(LOW, [hint("0–5", "window", LOW), hint("G", "newest", LOW)]),
-            ]);
+            mv.push(col(ALWAYS, [command, hint("esc", esc, ALWAYS)]));
+            let severe = hint("!", "warn+", MEDIUM);
+            if l.workload.is_some() {
+                // One role or pod at a time is what the view is for.
+                mv.extend([col(HIGH, [h("/", "filter"), h("c", "pods")]), col(MEDIUM, [severe])]);
+            } else {
+                mv.push(col(HIGH, [h("/", "filter"), severe]));
+            }
+            mv.push(col(LOW, [hint("0–5", "window", LOW), hint("G", "newest", LOW)]));
             if l.is_all() {
                 mv.push(col(HIGH, [h("c", "container")]));
             }

@@ -4,6 +4,7 @@
 //! every key the grid offers is listed here.
 
 use crate::app::{App, HelmDoc, TableMode, TextKind, View};
+use crate::model::log_pods::is_workload;
 use crate::model::registry::ResourceKind;
 use crate::model::revisions::WorkloadKind;
 
@@ -18,6 +19,8 @@ pub struct Section {
 #[derive(Debug, Clone, Copy)]
 pub struct KindKeys {
     pub pods: bool,
+    /// `l` logs: a pod's, or all of a workload's pods'.
+    pub logs: bool,
     pub forward: bool,
     pub scale: bool,
     pub drain: bool,
@@ -51,6 +54,7 @@ impl KindKeys {
     pub fn of(k: &ResourceKind) -> Self {
         Self {
             pods: k.is("", "pods"),
+            logs: k.is("", "pods") || is_workload(k),
             forward: k.is("", "pods") || k.is("", "services"),
             scale: ["deployments", "statefulsets", "replicasets"].iter().any(|p| k.is("apps", p)),
             drain: k.is("", "nodes"),
@@ -145,7 +149,7 @@ fn view_section(app: &App) -> Section {
                     ("X", "explain: what is wrong with the object, worst first"),
                     ("D", "drift: the fields Argo CD set that differ live now, against what it last applied"),
                     ("x", "xray of the resource, as from its own table; a child app: its tree"),
-                    ("l p", "logs, previous logs (of a pod)"),
+                    ("l p", "logs (of a pod, or all of a workload's), previous logs (of a pod)"),
                     ("c", "copy the selected name to the clipboard"),
                     ("h", "history of the selected app or workload (its revisions), else this app: what was deployed and when"),
                 ]);
@@ -229,6 +233,8 @@ fn view_section(app: &App) -> Section {
                 }
                 if k.pods {
                     keys.push(("l p", "logs, previous logs"));
+                } else if k.logs {
+                    keys.push(("l", "logs of all its pods, in one view"));
                 }
                 if k.forward {
                     keys.push(("F", "port-forward a port to 127.0.0.1; ⇄ marks the row, :pf lists them"));
@@ -281,7 +287,7 @@ fn view_section(app: &App) -> Section {
             keys.extend([("/", "search (a regex)"), ("n N", "next, previous match"), ("w", "wrap lines")]);
             if matches!(t.what, TextKind::Describe { .. }) {
                 let kind = KindKeys::of(&t.target.kind);
-                if kind.pods {
+                if kind.logs {
                     keys.push(("l", "logs"));
                 }
                 keys.push(("y", "YAML"));
@@ -327,7 +333,12 @@ fn view_section(app: &App) -> Section {
             }
         }
         Some(View::Logs(l)) => {
-            if l.is_all() {
+            if l.workload.is_some() {
+                keys.extend([
+                    ("c", "all pods, those of one role (stable, canary), or one pod: cycles through them"),
+                    ("/", "filter the lines (the pod's name and role too)"),
+                ]);
+            } else if l.is_all() {
                 keys.extend([
                     ("c", "all containers, or one: cycles through them"),
                     ("/", "filter the lines (the container's name too)"),
@@ -383,7 +394,7 @@ fn view_section(app: &App) -> Section {
                 ("X", "explain the object"),
                 ("y", "YAML"),
                 ("d", "describe"),
-                ("l", "logs of a pod or container"),
+                ("l", "logs of a pod or container, or of all of a workload's pods"),
                 ("/", "filter by name, keeping what the matches are under"),
                 ("^z", "faults: only what is unhealthy, and what it is under"),
                 ("r", "fetch everything again (folds are kept)"),
@@ -463,7 +474,7 @@ pub fn sections(app: &App) -> Vec<Section> {
                 ("J", "pretty-print JSON lines"),
                 ("w", "wrap lines"),
                 ("c", "all of a pod's containers, or one: cycles"),
-                ("l p", "logs, previous logs, from a pod or container"),
+                ("l p", "logs (of a workload: all its pods'), previous logs"),
             ],
         ),
         s(

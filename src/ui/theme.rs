@@ -438,7 +438,7 @@ pub fn health_style(h: Health) -> Style {
 
 /// The name before a line of an all-containers log view: container
 /// `index`'s own colour.
-pub fn container(index: u8) -> Style {
+pub fn container(index: u16) -> Style {
     let colors = current().containers;
     Style::new().fg(colors[usize::from(index) % colors.len()])
 }

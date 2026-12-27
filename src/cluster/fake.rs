@@ -345,7 +345,7 @@ impl FakeCluster {
         Ok(found)
     }
 
-    fn remove_pod(&self, key: &str) {
+    pub fn remove_pod(&self, key: &str) {
         if let Some(pods) = self.objects.lock().unwrap().get_mut("pods") {
             pods.retain(|o| pod_key(o) != key);
         }

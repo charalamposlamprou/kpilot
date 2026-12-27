@@ -14,6 +14,7 @@ pub mod guardrail;
 pub mod helm;
 pub mod identity;
 pub mod jsonpath;
+pub mod log_pods;
 pub mod pod_status;
 pub mod ports;
 pub mod pulses;

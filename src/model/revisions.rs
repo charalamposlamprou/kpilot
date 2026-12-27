@@ -197,7 +197,7 @@ fn state(
 /// `active` (`status.blueGreen.activeSelector`) or `preview` (its
 /// `previewSelector`, or the new one); the new one of an aborted update
 /// `aborted`; else `old`.
-fn rollout_state(ro: &DynamicObject, hash: Option<&str>) -> &'static str {
+pub fn rollout_state(ro: &DynamicObject, hash: Option<&str>) -> &'static str {
     let text = |p: &str| ro.data.pointer(p).and_then(Value::as_str).filter(|s| !s.is_empty());
     let Some(hash) = hash.filter(|h| !h.is_empty()) else { return "old" };
     let blue_green = ro.data.pointer("/spec/strategy/blueGreen").is_some();
