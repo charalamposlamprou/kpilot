@@ -568,7 +568,8 @@ pub(crate) fn load_source(source: Option<ConfigSource>, explicit: bool) -> Resul
         tracing::warn!(path = %path.display(), "{w}");
     }
     if let ConfigSource::Old { old, new } = &source {
-        let w = format!("config read from {}; move it to {}", old.display(), new.display());
+        // Not "move": the separate k9s-rs app reads the old path too.
+        let w = format!("config read from {}; copy it to {}", old.display(), new.display());
         tracing::warn!("{w}");
         warnings.insert(0, w);
     }
@@ -1171,12 +1172,12 @@ confirm = "type-name"
         assert_eq!(src.path(), old.as_path(), "saves go back to the old file");
         let (c, w) = load_source(Some(src), false).unwrap();
         assert_eq!(c.skin, Some(Skin::Dark));
-        assert_eq!(w, [format!("config read from {}; move it to {}", old.display(), new.display())]);
+        assert_eq!(w, [format!("config read from {}; copy it to {}", old.display(), new.display())]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
-    fn the_move_notice_comes_first_among_the_warnings() {
+    fn the_old_location_notice_comes_first_among_the_warnings() {
         let dir = scratch("old-load-first");
         let old = dir.join("k9s-rs").join("config.toml");
         std::fs::create_dir_all(old.parent().unwrap()).unwrap();

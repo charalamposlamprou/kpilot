@@ -170,8 +170,8 @@ pub fn update_path(state_path: &Path) -> PathBuf {
     state_path.with_file_name("update.toml")
 }
 
-/// [`update_path`], with the `update.toml` k9s-rs left moved there first
-/// (or that old file itself, if it can't be moved).
+/// [`update_path`], with k9s-rs's `update.toml` copied there first
+/// (or that old file itself, if it can't be copied).
 pub fn migrated_update_path(state_path: &Path) -> PathBuf {
     crate::state::migrate_beside(&update_path(state_path))
 }
@@ -363,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn update_toml_moves_from_the_old_directory_once() {
+    fn update_toml_is_copied_from_the_old_directory_once() {
         let d = std::env::temp_dir().join(format!("kpilot-update-mig-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let old = d.join("k9s-rs").join("update.toml");
@@ -373,7 +373,7 @@ mod tests {
         let path = migrated_update_path(&state);
         assert_eq!(path, d.join("kpilot").join("update.toml"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "checked_at = 5\n");
-        assert!(!old.exists());
+        assert!(old.exists());
         let _ = std::fs::remove_dir_all(d);
     }
 
