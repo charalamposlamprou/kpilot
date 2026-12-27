@@ -1594,6 +1594,14 @@ impl App {
                 if let Some(feed) = self.tile_feed(view) {
                     let first = !feed.model.loaded();
                     feed.model.set_rows(rows);
+                    let now = self.now;
+                    for v in &mut self.views {
+                        if let View::Pulses(p) = v
+                            && p.feed_mut(view).is_some()
+                        {
+                            p.updated = Some(now);
+                        }
+                    }
                     self.advance_clock(at);
                     self.dirty = true;
                     if first {

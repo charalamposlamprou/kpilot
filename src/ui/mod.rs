@@ -81,7 +81,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
             app.page = page;
         }
         Some(View::Text(t)) => text::draw(frame.buffer_mut(), main, t),
-        Some(View::Logs(l)) => logs::draw(frame.buffer_mut(), main, l),
+        Some(View::Logs(l)) => logs::draw(frame.buffer_mut(), main, l, now),
         Some(View::Explain(e)) => explain::draw(frame.buffer_mut(), main, e),
         Some(View::Xray(x)) => xray::draw(frame.buffer_mut(), main, x),
         Some(View::Pulses(p)) => pulses::draw(frame.buffer_mut(), main, p, now, metrics, &app.registry),

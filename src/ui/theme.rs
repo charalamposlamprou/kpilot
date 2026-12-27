@@ -46,6 +46,8 @@ pub struct Palette {
     /// view, by container index (round): distinct, and clear of the
     /// warn and error colours.
     pub containers: [Color; 6],
+    /// An object named in a list of something else (a warning's).
+    pub object: Color,
     /// An inactive panel's border.
     pub border: Color,
     /// Secondary text: key-bar labels, the table header.
@@ -84,6 +86,7 @@ impl Palette {
                 Color::Indexed(205),
                 Color::Indexed(116),
             ],
+            object: Color::Indexed(116),
             border: Color::Indexed(239),
             sub: Color::Indexed(146),
             key_fg: Color::Indexed(183),
@@ -118,6 +121,7 @@ impl Palette {
                 Color::Indexed(211),
                 Color::Indexed(116),
             ],
+            object: Color::Indexed(116),
             border: Color::Indexed(244),
             sub: Color::Indexed(244),
             key_fg: Color::Indexed(37),
@@ -152,6 +156,7 @@ impl Palette {
                 Color::Indexed(23),
                 Color::Indexed(61),
             ],
+            object: Color::Indexed(23),
             border: Color::Indexed(250),
             sub: Color::Indexed(242),
             key_fg: Color::Indexed(90),
@@ -189,6 +194,7 @@ impl Palette {
                 Color::White,
                 Color::Magenta,
             ],
+            object: Color::Cyan,
             border: Color::DarkGray,
             sub: Color::Gray,
             key_fg: Color::LightMagenta,
@@ -271,6 +277,27 @@ pub fn chip() -> Style {
         Some(bg) => style.bg(bg),
         None => style,
     }
+}
+
+/// A tab that isn't the current one: on the chip background if there is one.
+pub fn tab() -> Style {
+    let p = current();
+    let style = Style::new().fg(p.sub);
+    match p.chip_bg {
+        Some(bg) => style.bg(bg),
+        None => style,
+    }
+}
+
+/// An object named in a list of something else.
+pub fn object() -> Style {
+    Style::new().fg(current().object)
+}
+
+/// The name in a panel's title: plain, not in the border's colour as the
+/// title is by default.
+pub fn title_name() -> Style {
+    value().fg(Color::Reset)
 }
 
 /// A key named in running text, and a kind's short name.

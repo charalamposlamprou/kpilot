@@ -127,6 +127,8 @@ pub struct PulsesView {
     pub focus: PulseFocus,
     /// Tiles in a row, as last drawn: what up and down move by.
     pub per_row: usize,
+    /// When rows last arrived, Unix seconds.
+    pub updated: Option<i64>,
 }
 
 impl PulsesView {
@@ -259,6 +261,7 @@ impl App {
             events,
             focus: PulseFocus::Tile(0),
             per_row: PER_ROW,
+            updated: None,
         }));
         self.dirty = true;
         effects

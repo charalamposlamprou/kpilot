@@ -93,8 +93,13 @@ fn headline_line(states: &[(TileKind, TileState)]) -> Line<'static> {
             if i > 0 {
                 spans.push(Span::styled(" · ", theme::label()));
             }
-            let h = if part.ends_with("progressing") { Health::Warn } else { Health::Error };
-            spans.push(Span::styled(part.to_owned(), bold(theme::health_style(h))));
+            let style = match part.rsplit(' ').next() {
+                Some("ready") if !part.ends_with("not ready") => theme::ok(),
+                Some("progressing") => bold(theme::health_style(Health::Warn)),
+                Some("pending") => theme::health_style(Health::Warn),
+                _ => bold(theme::health_style(Health::Error)),
+            };
+            spans.push(Span::styled(part.to_owned(), style));
         }
     }
     if loading {
@@ -246,11 +251,27 @@ fn extras(kind: TileKind, t: &Tally, width: usize) -> Vec<Span<'static>> {
     spans
 }
 
-/// The lines a tile takes: its border (when `bordered`), its title, its counts by health
-/// and its breakdown, the ones there are.
-fn tile_lines(kind: TileKind, state: &TileState, bordered: bool) -> u16 {
-    let border = if bordered { 2 } else { 0 };
-    border
+/// How much room a tile takes, by what the screen has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// A border, and the bar on a line of its own under the title.
+    Tall,
+    /// A border, with the bar in the title line.
+    Compact,
+    /// No border.
+    Plain,
+}
+
+/// The lines a tile takes: its border and the bar's line (as `shape` has
+/// them), its title, its counts by health and its breakdown, the ones there
+/// are.
+fn tile_lines(kind: TileKind, state: &TileState, shape: Shape) -> u16 {
+    let frame = match (shape, state) {
+        (Shape::Tall, TileState::Ready(t)) if t.total > 0 => 3,
+        (Shape::Tall | Shape::Compact, _) => 2,
+        (Shape::Plain, _) => 0,
+    };
+    frame
         + match state {
             TileState::Ready(t) if t.total > 0 => {
                 1 + u16::from(!counts(t).is_empty()) + u16::from(!extras(kind, t, usize::MAX).is_empty())
@@ -260,9 +281,10 @@ fn tile_lines(kind: TileKind, state: &TileState, bordered: bool) -> u16 {
 }
 
 /// One tile in `area`, border included: the border (the accent when it is
-/// `focused`), the kind left and the total right with the bar between,
-/// its counts by health, its breakdown (as many of these lines as fit).
-fn tile(buf: &mut Buffer, area: Rect, pulse: &PulseTile, state: &TileState, now: i64, focused: bool) {
+/// `focused`), the kind left and the total right, the bar between them or
+/// (`tall`) under them, its counts by health, its breakdown (as many of
+/// these lines as fit).
+fn tile(buf: &mut Buffer, area: Rect, pulse: &PulseTile, state: &TileState, now: i64, tall: bool, focused: bool) {
     let (kind, health) = (pulse.kind, &pulse.feed.health);
     let border = if focused { theme::focus() } else { theme::border() };
     let block = Block::bordered().border_type(BorderType::Rounded).border_style(border);
@@ -289,14 +311,17 @@ fn tile(buf: &mut Buffer, area: Rect, pulse: &PulseTile, state: &TileState, now:
         put_title(buf, inner, left, total, used, Vec::new());
         return;
     };
-    // Room for the bar between the two, a cell of air on each side.
-    let bar = if t.total > 0 && used + 2 + 4 <= w { bar(t, w - used - 2) } else { Vec::new() };
-    put_title(buf, inner, left, total, used, bar);
-    if inner.height > 1 {
-        put(buf, inner.x, inner.y + 1, inner.width, counts(t));
+    let mut below = vec![counts(t), extras(kind, t, w)];
+    let mut between = Vec::new();
+    if tall && t.total > 0 {
+        below.insert(0, bar(t, w));
+    } else if t.total > 0 && used + 2 + 4 <= w {
+        // A cell of air on each side.
+        between = bar(t, w - used - 2);
     }
-    if inner.height > 2 {
-        put(buf, inner.x, inner.y + 2, inner.width, extras(kind, t, w));
+    put_title(buf, inner, left, total, used, between);
+    for (y, spans) in (inner.y + 1..inner.bottom()).zip(below) {
+        put(buf, inner.x, y, inner.width, spans);
     }
 }
 
@@ -364,9 +389,9 @@ fn tile_plain(buf: &mut Buffer, area: Rect, pulse: &PulseTile, state: &TileState
     }
 }
 
-/// The warnings' header: `Warnings (last hour)` and how many, or why none.
+/// The warnings' header: `Warnings · last hour` and how many, or why none.
 fn warnings_header(view: &PulsesView, list: &[Warning], now: i64) -> Line<'static> {
-    let mut spans = vec![Span::styled("Warnings (last hour)", theme::header())];
+    let mut spans = vec![Span::styled("Warnings · last hour", theme::header())];
     let e = &view.events;
     if matches!(e.health, WatchHealth::Forbidden { .. }) {
         spans.push(Span::styled("  no access", theme::label()));
@@ -483,7 +508,7 @@ fn warnings(buf: &mut Buffer, area: Rect, view: &PulsesView, list: &[Warning], r
         let selected = focus == Some(first + i);
         let pick = |s: Style| if selected { theme::cursor(Health::Warn) } else { s };
         let (r, times) = &reasons[i];
-        let mut head = vec![Span::styled(r.clone(), pick(theme::warn_text()))];
+        let mut head = vec![Span::styled(r.clone(), pick(theme::warn()))];
         if !times.is_empty() {
             head.push(Span::styled(times.clone(), pick(theme::count())));
         }
@@ -491,7 +516,7 @@ fn warnings(buf: &mut Buffer, area: Rect, view: &PulsesView, list: &[Warning], r
         let pad = |n: usize| " ".repeat(n);
         let mut spans = vec![Span::styled("▲ ", pick(theme::warn()))];
         if head_w > reason_w {
-            spans.push(Span::styled(fit(&format!("{r}{times}"), reason_w), pick(theme::warn_text())));
+            spans.push(Span::styled(fit(&format!("{r}{times}"), reason_w), pick(theme::warn())));
         } else {
             spans.extend(head);
             spans.push(Span::raw(pad(reason_w - head_w)));
@@ -499,11 +524,11 @@ fn warnings(buf: &mut Buffer, area: Rect, view: &PulsesView, list: &[Warning], r
         spans.push(Span::raw("  "));
         let obj = fit_object(w, all, registry, object_w);
         let obj_pad = object_w.saturating_sub(obj.width());
-        spans.push(Span::styled(obj, pick(Style::new())));
+        spans.push(Span::styled(obj, pick(theme::object())));
         spans.push(Span::raw(pad(obj_pad + 2)));
         let msg = fit(w.message.lines().next().unwrap_or(""), message_w);
         let msg_pad = message_w.saturating_sub(msg.width());
-        spans.push(Span::styled(msg, pick(theme::label())));
+        spans.push(Span::styled(msg, pick(Style::new())));
         spans.push(Span::raw(pad(msg_pad + 1 + age_w - ages[i].width())));
         spans.push(Span::styled(ages[i].clone(), pick(theme::label())));
         if selected {
@@ -519,8 +544,18 @@ fn warnings(buf: &mut Buffer, area: Rect, view: &PulsesView, list: &[Warning], r
 /// the nodes' line says before or without a sample); `registry` says which
 /// kinds have no namespace.
 pub fn draw(buf: &mut Buffer, area: Rect, view: &mut PulsesView, now: i64, metrics: bool, registry: &Registry) {
-    let title = Line::from(Span::styled(format!(" {} ", view.title()), theme::title()));
-    let block = super::frame::main_block(title, None);
+    let title = Line::from(vec![
+        Span::styled(" Pulses", theme::title()),
+        Span::styled(" · ", theme::label()),
+        Span::styled(format!("{} ", view.scope.as_deref().unwrap_or("all namespaces")), theme::title_name()),
+    ]);
+    // When a watch last sent something: they are live, not polled.
+    let updated = view.updated.map(|at| {
+        let mut b = AgeBuf::default();
+        Line::styled(format!(" updated {} ago ", age::format(at, now, &mut b)), theme::label())
+    });
+    let updated = updated.filter(|u| title.width() + u.width() + 4 <= area.width as usize);
+    let block = super::frame::main_block(title, updated);
     let inner = block.inner(area);
     block.render(area, buf);
     if inner.width == 0 || inner.height == 0 {
@@ -554,20 +589,22 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut PulsesView, now: i64, metri
     y += 1;
     // Each row of tiles as tall as its tallest tile; a blank line between
     // rows when there is room for it and the start of the warnings.
-    let heights_for = |bordered: bool| -> Vec<u16> {
+    let heights_for = |shape: Shape| -> Vec<u16> {
         states
             .chunks(per_row as usize)
-            .map(|row| row.iter().map(|(k, s)| tile_lines(*k, s, bordered)).max().unwrap_or(1))
+            .map(|row| row.iter().map(|(k, s)| tile_lines(*k, s, shape)).max().unwrap_or(1))
             .collect()
     };
     // Borders only while the warnings still fit under the tiles: their
     // header and three rows (or all of them, if fewer). With none, the
     // tiles have only to fit themselves.
-    let bordered_h: u16 = heights_for(true).iter().sum();
     // The header stays even with nothing to list: a blank line and the header.
     let need = if list.is_empty() { 2 } else { 1 + list.len().min(3) as u16 + 1 };
-    let bordered = y + bordered_h + need <= bottom;
-    let heights = heights_for(bordered);
+    let fits = |shape: &Shape| y + heights_for(*shape).iter().sum::<u16>() + need <= bottom;
+    // A line for each bar only where that still leaves the gaps between rows.
+    let roomy = y + heights_for(Shape::Tall).iter().sum::<u16>() + (tile_rows - 1) + need <= bottom;
+    let shape = if roomy { Shape::Tall } else { Some(Shape::Compact).filter(fits).unwrap_or(Shape::Plain) };
+    let heights = heights_for(shape);
     let tiles_h: u16 = heights.iter().sum();
     let full = tiles_h + (tile_rows - 1) + 1 + 1 + 2;
     let row_gap = u16::from(y + full <= bottom);
@@ -586,7 +623,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut PulsesView, now: i64, metri
         let x = inner.x + col * (tile_w + GAP);
         let rect = Rect { x, y: ty, width: tile_w, height: heights[row].min(bottom - ty) };
         let focused = view.focus == PulseFocus::Tile(i);
-        if !bordered {
+        if shape == Shape::Plain {
             tile_plain(buf, rect, t, state, now);
             if focused {
                 buf.set_style(rect, theme::cursor_tint(Style::new()));
@@ -596,13 +633,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut PulsesView, now: i64, metri
             }
             continue;
         }
-        tile(buf, rect, t, state, now, focused);
-        if focused {
-            // The tint stays inside the border; the border is the signal.
-            let inside =
-                Rect { x: x + 1, y: ty + 1, width: tile_w.saturating_sub(2), height: rect.height.saturating_sub(2) };
-            buf.set_style(inside, theme::cursor_tint(Style::new()));
-        }
+        tile(buf, rect, t, state, now, shape == Shape::Tall, focused);
     }
     y = top - row_gap + 1;
     if y >= bottom {

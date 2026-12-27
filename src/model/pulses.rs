@@ -197,19 +197,25 @@ fn node_usage(rows: &[RowRef], usage: &UsageMap) -> Option<NodeUsage> {
 }
 
 /// The one line that says how the cluster is, and how bad: `All healthy`, or
-/// `N failing · N progressing · N node(s) not ready` with zero parts left out.
+/// `N failing · N progressing · N pending · N node(s) not ready` with zero
+/// parts left out, and `all N nodes ready` when they are. Pending is pods
+/// that haven't started; they aren't progressing too.
 /// Tiles still loading or forbidden aren't counted. A node that isn't ready
 /// is only a node not ready, not also a failing object, and cordoning a node
 /// is a choice, not progress.
 pub fn headline(tiles: &[(TileKind, TileState)]) -> (String, Health) {
-    let (mut failing, mut progressing, mut nodes_down) = (0, 0, 0);
+    let (mut failing, mut progressing, mut pending, mut nodes, mut nodes_down) = (0, 0, 0, 0, 0);
     for (kind, state) in tiles {
         let TileState::Ready(t) = state else { continue };
+        let extra = |label: &str| t.extra.iter().find(|(l, _)| *l == label).map_or(0, |(_, n)| *n);
         if *kind == TileKind::Nodes {
-            nodes_down += t.extra.iter().find(|(l, _)| *l == "not ready").map_or(0, |(_, n)| *n);
+            nodes += t.total;
+            nodes_down += extra("not ready");
         } else {
+            let waiting = if *kind == TileKind::Pods { extra("pending").min(t.warn) } else { 0 };
             failing += t.error;
-            progressing += t.warn;
+            pending += waiting;
+            progressing += t.warn - waiting;
         }
     }
     let mut parts = Vec::new();
@@ -219,17 +225,26 @@ pub fn headline(tiles: &[(TileKind, TileState)]) -> (String, Health) {
     if progressing > 0 {
         parts.push(format!("{progressing} progressing"));
     }
+    if pending > 0 {
+        parts.push(format!("{pending} pending"));
+    }
     if nodes_down > 0 {
         parts.push(format!("{nodes_down} node{} not ready", if nodes_down == 1 { "" } else { "s" }));
     }
     let health = if failing > 0 || nodes_down > 0 {
         Health::Error
-    } else if progressing > 0 {
+    } else if progressing > 0 || pending > 0 {
         Health::Warn
     } else {
         Health::Ok
     };
-    if parts.is_empty() { ("All healthy".to_owned(), health) } else { (parts.join(" · "), health) }
+    if parts.is_empty() {
+        return ("All healthy".to_owned(), health);
+    }
+    if nodes > 0 && nodes_down == 0 {
+        parts.push(if nodes == 1 { "1 node ready".to_owned() } else { format!("all {nodes} nodes ready") });
+    }
+    (parts.join(" · "), health)
 }
 
 /// Warning events of one reason on one object, folded.

@@ -9,14 +9,21 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget, Wrap};
 
+use unicode_width::UnicodeWidthStr;
+
 use super::theme;
 use crate::app::views::{Severity, severity};
 use crate::app::{LogLine, LogView};
 
-pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
-    let flag = |on: bool, name: &'static str| {
-        Span::styled(format!("{name} "), if on { theme::filter() } else { theme::label() })
-    };
+/// The widest the message column of pretty JSON gets; a longer message
+/// pushes its details right.
+const MESSAGE_MAX: usize = 40;
+
+/// Draws `view`; `now` (Unix seconds) says which lines are today's.
+pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView, now: i64) {
+    // The tab row holds the switches too, where it has room for them.
+    let row = tab_row(view, (area.width as usize).saturating_sub(2)).filter(|_| area.height > 3);
+    let switches_in_row = row.as_ref().is_some_and(|(_, switches)| *switches);
     // What changes the lines shown comes first, so a narrow title keeps
     // it; the plain switches go last, and the name gives way to the state.
     let mut title: Vec<Span> = Vec::new();
@@ -30,7 +37,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
             title.push(Span::styled(format!("+{new} new "), theme::warn()));
         }
     }
-    if let Some(secs) = view.window {
+    if let Some(secs) = view.window.filter(|_| !switches_in_row) {
         title.push(Span::styled(format!("last {} ", LogView::window_label(secs)), theme::filter()));
     }
     if view.severe {
@@ -48,19 +55,25 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
     let status = status.filter(|_| area.width as usize >= 2 + state + 2 + 12 + 30 + status_w);
     let status_w = if status.is_some() { status_w } else { 0 };
     let room = (area.width as usize).saturating_sub(2 + state + 2 + status_w).max(12);
-    title.insert(0, Span::styled(format!(" {} ", fit(&view.title(), room)), theme::title()));
-    if !ended {
-        title.push(flag(view.follow, "follow"));
-    }
-    title.extend([flag(view.timestamps, "timestamps"), flag(view.wrap, "wrap")]);
-    if view.json {
-        title.push(flag(true, "json"));
+    // "logs shop/web-1:app" is the breadcrumb's; here the kind of view stands apart.
+    let name = view.title();
+    let name = fit(name.strip_prefix("logs ").unwrap_or(&name), room.saturating_sub(7));
+    title.splice(
+        0..0,
+        [
+            Span::styled(" Logs", theme::title()),
+            Span::styled(" · ", theme::label()),
+            Span::styled(format!("{name} "), theme::title_name()),
+        ],
+    );
+    if !switches_in_row {
+        title.extend(switches(view).into_iter().skip(1).flat_map(|s| s.spans(" ")));
     }
     let block = super::frame::main_block(Line::from(title), status);
     let mut inner = block.inner(area);
     block.render(area, buf);
     // The tabs take the first row; the lines start below.
-    if let Some(row) = tabs(view).filter(|_| inner.height > 1) {
+    if let Some((row, _)) = row {
         Paragraph::new(row).render(Rect { height: 1, ..inner }, buf);
         inner.y += 1;
         inner.height -= 1;
@@ -83,15 +96,20 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
     let room = height - usize::from(end_note.is_some());
     let width = inner.width.max(1) as usize;
     let rows_of = |chars: usize| if view.wrap { chars.max(1).div_ceil(width) } else { 1 };
+    // `08:21:44.102  `, when timestamps are on and the line has one.
+    let clock = |l: &str| {
+        let ts = LogView::timestamp(l).filter(|_| view.timestamps)?;
+        Some(format!("{}  ", LogView::clock(ts, now)))
+    };
+    // One time a line: a JSON line's own only where kubelet's is missing.
+    let own_time = |l: &str| view.timestamps && LogView::timestamp(l).is_none();
     // Characters a line draws: pretty JSON, or the text as it is.
     let chars = |(i, l): (usize, &LogLine)| {
         prefix(l)
             + match view.pretty(i, l) {
-                Some(p) => {
-                    let kubelet = if view.timestamps { LogView::timestamp(l).map_or(0, |t| t.len() + 1) } else { 0 };
-                    kubelet + p.width(view.timestamps)
-                }
-                None => text(l, view.timestamps).chars().count(),
+                Some(p) => clock(l).map_or(0, |t| t.len()) + p.width(own_time(l)),
+                None if LogView::is_mark(l) => l.chars().count(),
+                None => clock(l).map_or(0, |t| t.len()) + LogView::message(l).chars().count(),
             }
     };
 
@@ -106,13 +124,15 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
         if start == visible.len() && start > 0 {
             start -= 1;
         }
-        view.top = start;
         start
     } else {
         view.top.min(visible.len().saturating_sub(1))
     };
 
     if visible.is_empty() && view.ended.is_none() {
+        if view.follow {
+            view.top = start;
+        }
         let what =
             if view.filter.is_some() || view.severe { "no line matches the filter" } else { "waiting for logs…" };
         buf.set_stringn(inner.x, inner.y, what, inner.width as usize, theme::label());
@@ -131,6 +151,17 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
         .take(room)
         .map(|(_, l)| l.level == Severity::Error && LogView::mark_text(l).is_none())
         .collect();
+    // Pretty JSON's details line up after the messages. In steps of eight,
+    // so the column rarely moves as lines come and go.
+    let message_w = visible[start..]
+        .iter()
+        .take(room)
+        .filter_map(|&(i, l)| view.pretty(i, l))
+        .filter(|p| !p.details.is_empty())
+        .map(|p| p.message.width())
+        .filter(|w| *w <= MESSAGE_MAX)
+        .max()
+        .map_or(0, |w| w.next_multiple_of(8));
     let mut lines: Vec<Line> = visible[start..]
         .iter()
         .take(room)
@@ -140,40 +171,40 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
                 Line::styled(format!("— {mark} —"), theme::label())
             } else if let Some(p) = view.pretty(i, l) {
                 let mut spans = Vec::new();
-                if view.timestamps {
-                    if let Some(ts) = LogView::timestamp(l) {
-                        spans.extend([Span::styled(ts.to_owned(), theme::label()), Span::raw(" ")]);
-                    }
-                    if let Some(ts) = &p.ts {
-                        spans.extend([Span::styled(ts.clone(), theme::label()), Span::raw(" ")]);
-                    }
+                spans.extend(clock(l).map(|t| Span::styled(t, theme::label())));
+                if let Some(ts) = p.ts.as_ref().filter(|_| own_time(l)) {
+                    spans.extend([Span::styled(ts.clone(), theme::label()), Span::raw(" ")]);
                 }
+                let mut message = Style::new();
                 if let Some((level, severity)) = &p.level {
                     let style = match severity {
                         Severity::Error => theme::error(),
                         Severity::Warn => theme::warn(),
+                        Severity::Other if level == "INFO" => theme::ok(),
                         Severity::Other => theme::label(),
                     };
+                    if *severity == Severity::Error {
+                        message = style;
+                    }
                     spans.extend([Span::styled(format!("{level:<5}"), style), Span::raw(" ")]);
                 }
-                spans.push(Span::raw(p.body.clone()));
-                Line::from(spans)
-            } else if view.timestamps {
-                match l.split_once(' ') {
-                    Some((ts, rest)) if LogView::message(l) == rest => Line::from(vec![
-                        Span::styled(ts, theme::label()),
-                        Span::raw(" "),
-                        Span::styled(rest, severity_style(rest)),
-                    ]),
-                    _ => {
-                        let message = LogView::message(l);
-                        let ts = l.len() - message.len();
-                        Line::from(vec![Span::raw(&l[..ts]), Span::styled(message, severity_style(message))])
+                if !p.message.is_empty() {
+                    spans.push(Span::styled(p.message.clone(), message));
+                    if !p.details.is_empty() {
+                        // Never so far that the line wraps for it: its rows
+                        // were counted without.
+                        let pad = message_w.saturating_sub(p.message.width());
+                        let pad = if view.wrap && chars((i, raw)) + pad > width { 0 } else { pad };
+                        spans.push(Span::raw(" ".repeat(pad + 1)));
                     }
                 }
+                spans.push(Span::styled(p.details.clone(), theme::sub()));
+                Line::from(spans)
             } else {
                 let message = LogView::message(l);
-                Line::styled(message, severity_style(message))
+                let mut spans: Vec<Span> = clock(l).map(|t| Span::styled(t, theme::label())).into_iter().collect();
+                spans.push(Span::styled(message, severity_style(message)));
+                Line::from(spans)
             };
             if let (Some(name), Some(source), false) = (view.container(raw.source), raw.source, raw.named) {
                 let name = Span::styled(format!("{name:<names$}"), theme::container(source));
@@ -183,6 +214,9 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
             if view.highlight == Some(i) { line.style(theme::error()) } else { line }
         })
         .collect();
+    if view.follow {
+        view.top = start;
+    }
     if let Some((note, style)) = end_note {
         lines.push(Line::styled(note, style));
     }
@@ -211,9 +245,39 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView) {
     }
 }
 
-/// The container tabs: each name, then `all containers`, the current one a
-/// chip; `None` unless the view holds more than one container.
-fn tabs(view: &LogView) -> Option<Line<'static>> {
+/// A switch of the view and what it is set to.
+struct Switch {
+    name: &'static str,
+    value: String,
+    on: bool,
+}
+
+impl Switch {
+    fn spans(self, gap: &'static str) -> [Span<'static>; 3] {
+        let value = if self.on { theme::title_name() } else { theme::label() };
+        [Span::styled(format!("{} ", self.name), theme::label()), Span::styled(self.value, value), Span::raw(gap)]
+    }
+}
+
+/// The time window, then what `w`, `t` and `J` switch; `json` only while on.
+fn switches(view: &LogView) -> Vec<Switch> {
+    let flag = |name, on| Switch { name, value: if on { "on" } else { "off" }.to_owned(), on };
+    let window = view.window.map_or_else(|| "tail".to_owned(), LogView::window_label);
+    let mut all = vec![
+        Switch { name: "window", value: window, on: view.window.is_some() },
+        flag("wrap", view.wrap),
+        flag("timestamps", view.timestamps),
+    ];
+    if view.json {
+        all.push(flag("json", true));
+    }
+    all
+}
+
+/// The container tabs (each name, then `all containers`, the current one on
+/// the accent) and on the right the switches; whether those fitted. `None`
+/// unless the view holds more than one container.
+fn tab_row(view: &LogView, width: usize) -> Option<(Line<'static>, bool)> {
     if view.containers.len() < 2 {
         return None;
     }
@@ -221,22 +285,21 @@ fn tabs(view: &LogView) -> Option<Line<'static>> {
     let names = view.containers.iter().map(String::as_str).chain(["all containers"]);
     let mut spans = Vec::new();
     for (i, name) in names.enumerate() {
-        if i > 0 {
-            spans.push(Span::raw("  "));
-        }
-        spans.push(if i == current {
-            Span::styled(format!(" {name} "), theme::chip())
-        } else {
-            Span::styled(name.to_owned(), theme::sub())
-        });
+        let style = if i == current { theme::brand() } else { theme::tab() };
+        spans.extend([Span::styled(format!(" {name} "), style), Span::raw(" ")]);
     }
-    spans.extend([
-        Span::raw("  "),
-        Span::styled("c", theme::key()),
-        Span::raw(" "),
-        Span::styled("next", theme::sub()),
-    ]);
-    Some(Line::from(spans))
+    spans.extend([Span::styled("c", theme::key()), Span::styled(" next", theme::sub())]);
+    let mut right: Vec<Span> = switches(view).into_iter().flat_map(|s| s.spans("  ")).collect();
+    // No gap after the last.
+    right.pop();
+    let widths = |s: &[Span]| s.iter().map(Span::width).sum::<usize>();
+    let (left_w, right_w) = (widths(&spans), widths(&right));
+    let fits = left_w + 2 + right_w <= width;
+    if fits {
+        spans.push(Span::raw(" ".repeat(width - left_w - right_w)));
+        spans.extend(right);
+    }
+    Some((Line::from(spans), fits))
 }
 
 /// The right title: following (a paused view says so on the left), then
@@ -271,10 +334,6 @@ fn severity_style(message: &str) -> Style {
         Severity::Warn => theme::warn_text(),
         Severity::Other => Style::new(),
     }
-}
-
-fn text(line: &str, timestamps: bool) -> &str {
-    if timestamps { line } else { LogView::message(line) }
 }
 
 /// `s` in at most `room` characters, cut with "…".

@@ -549,7 +549,7 @@ fn logs_follow_the_newest_lines() {
     assert!(screen.contains("line 49") && !screen.contains("line 40 "), "{screen}");
     assert!(!screen.contains("2026-01-01T"), "timestamps hidden by default: {screen}");
     keys(&mut app, "t");
-    assert!(render(&mut app).contains("2026-01-01T00:00:49"));
+    assert!(render(&mut app).contains("01-01 00:00:49.000  line 49"));
     app.update(AppEvent::LogEnded { view, error: None });
     insta::assert_snapshot!(render(&mut app));
 }
@@ -709,7 +709,7 @@ fn a_narrow_log_title_keeps_pause_window_and_warn() {
     let lines = (30..42).map(|i| format!("2026-01-01T00:01:{i:02}.000000000Z ERROR {i}")).collect();
     app.update(AppEvent::LogLines { view, lines });
     let screen = render_at(&mut app, 80, 24);
-    let title = screen.lines().find(|l| l.contains("logs shop/")).unwrap();
+    let title = screen.lines().find(|l| l.contains("Logs · ")).unwrap();
     for part in ["paused · G to follow", "+12 new", "last 5m", "warn+"] {
         assert!(title.contains(part), "{part} in {title}");
     }
@@ -4485,21 +4485,23 @@ fn json_lines_are_pretty_printed_with_the_level_coloured() {
     assert!(body.contains(r#""level":"error""#) && !body.contains("json"), "off by default: {raw}");
     keys(&mut app, "J");
     let screen = render(&mut app);
-    assert!(screen.contains("ERROR boom user=a n=3"), "{screen}");
-    assert!(screen.contains("WARN  slow dur=1.5"), "{screen}");
+    assert!(screen.contains("ERROR boom     user=a n=3"), "{screen}");
+    assert!(screen.contains("WARN  slow     dur=1.5"), "{screen}");
     assert!(screen.contains("INFO  ok"), "{screen}");
-    assert!(screen.lines().nth(1).unwrap().contains("wrap json"), "json among the mode words: {screen}");
+    assert!(screen.lines().nth(1).unwrap().contains("timestamps off json on"), "json among the switches: {screen}");
     let buf = buffer_with(dark, &mut app);
     let (x, y) = find(&buf, "ERROR");
     assert_eq!(buf[(x, y)].fg, theme::with(dark, || theme::error().fg.unwrap()));
     let (x, y) = find(&buf, "WARN");
     assert_eq!(buf[(x, y)].fg, dark.warn);
+    let (x, y) = find(&buf, "INFO");
+    assert_eq!(buf[(x, y)].fg, theme::with(dark, || theme::ok().fg.unwrap()));
     keys(&mut app, "J");
     assert!(render(&mut app).contains(r#""level":"error""#));
 }
 
 #[test]
-fn json_lines_drop_their_own_time_unless_timestamps_are_on() {
+fn json_lines_show_one_time_and_only_with_timestamps_on() {
     let mut app =
         json_logs(&[r#"{"ts":"T-1","level":"info","msg":"hi","time":"T-2"}"#, r#"{"time":1700000000,"msg":"n"}"#]);
     keys(&mut app, "J");
@@ -4507,8 +4509,15 @@ fn json_lines_drop_their_own_time_unless_timestamps_are_on() {
     assert!(screen.contains("INFO  hi") && !screen.contains("T-1"), "{screen}");
     keys(&mut app, "t");
     let screen = render(&mut app);
-    assert!(screen.contains("2026-01-01T00:00:00.000000000Z T-1 INFO  hi time=T-2"), "{screen}");
-    assert!(screen.contains("1700000000 n"), "{screen}");
+    assert!(screen.contains("01-01 00:00:00.000  INFO  hi       time=T-2"), "{screen}");
+    assert!(!screen.contains("T-1") && !screen.contains("1700000000"), "{screen}");
+    // Without kubelet's time, the line's own stands in.
+    let mut app = self::app("shop", false);
+    let view = open_logs_with(&mut app, 0);
+    app.update(AppEvent::LogLines { view, lines: vec![r#"{"ts":"T-1","msg":"hi"}"#.into()] });
+    keys(&mut app, "Jt");
+    let screen = render(&mut app);
+    assert!(screen.contains("│T-1 hi"), "{screen}");
 }
 
 #[test]
@@ -4522,7 +4531,7 @@ fn json_nested_values_are_compact_and_other_lines_stay_raw() {
     ]);
     keys(&mut app, "J");
     let screen = render_at(&mut app, 100, 14);
-    assert!(screen.contains(r#"m obj={"a":[1,2,{"b":null}]} list=["x","y"]"#), "{screen}");
+    assert!(screen.contains(r#"m        obj={"a":[1,2,{"b":null}]} list=["x","y"]"#), "{screen}");
     for raw in [r#"["not","an","object"]"#, r#"{"msg":"truncated"#, "plain text", "{}"] {
         assert!(screen.contains(raw), "{raw} unchanged: {screen}");
     }
@@ -4688,7 +4697,7 @@ fn all_container_logs_prefix_each_line_with_its_container_padded() {
         "— install-otel exited (Completed, code 0) —",
         "node-app      listening on :8080",
         "node-app      GET /api/orders 200",
-        "logs shop/web-1 · all containers",
+        "Logs · shop/web-1 · all containers",
     ] {
         assert!(screen.contains(want), "{want}\n{screen}");
     }
@@ -4698,7 +4707,7 @@ fn all_container_logs_prefix_each_line_with_its_container_padded() {
     insta::assert_snapshot!(screen);
     keys(&mut app, "t");
     let screen = render_at(&mut app, 120, 30);
-    assert!(screen.contains("node-app      2026-12-08T10:00:00.000000000Z listening on :8080"), "{screen}");
+    assert!(screen.contains("node-app      12-08 10:00:00.000  listening on :8080"), "{screen}");
 }
 
 #[test]
@@ -4733,7 +4742,7 @@ fn json_lines_are_pretty_printed_after_the_prefix() {
     let mut app = all_container_logs(&[], &[r#"{"level":"error","msg":"boom","user":"a","n":3}"#]);
     keys(&mut app, "J");
     let screen = render_at(&mut app, 120, 30);
-    assert!(screen.contains("node-app      ERROR boom user=a n=3"), "{screen}");
+    assert!(screen.contains("node-app      ERROR boom     user=a n=3"), "{screen}");
 }
 
 #[test]
@@ -4742,12 +4751,12 @@ fn c_shows_one_container_and_says_which() {
     keys(&mut app, "cc");
     let screen = render_at(&mut app, 120, 30);
     assert!(screen.contains("node-app      listening") && !screen.contains("npm install"), "{screen}");
-    let title = screen.lines().find(|l| l.contains("╭ logs shop/web-1")).unwrap();
-    assert!(title.contains("logs shop/web-1 · node-app (2 of 2) follow"), "{title}");
+    let title = screen.lines().find(|l| l.contains("╭ Logs · shop/web-1")).unwrap();
+    assert!(title.contains("Logs · shop/web-1 · node-app (2 of 2)"), "{title}");
     assert!(!screen.contains("install-otel exited"), "c hides the other container's exit: {screen}");
     keys(&mut app, "c");
     let screen = render_at(&mut app, 120, 30);
-    assert!(screen.contains("logs shop/web-1 · all containers follow"), "{screen}");
+    assert!(screen.contains("Logs · shop/web-1 · all containers"), "{screen}");
     assert!(screen.contains("│— install-otel exited (Completed, code 0) —"), "no prefix: {screen}");
     let g = grid(&screen);
     assert!(g.contains(" c  container"), "{g}");
@@ -5929,7 +5938,7 @@ mod pulses {
         let mut app = mixed();
         let screen = render_at(&mut app, 120, 40);
         // Worst first; the tiles in order; empty, refused and loading kinds.
-        assert!(screen.contains("2 failing · 3 progressing · 1 node not ready"), "{screen}");
+        assert!(screen.contains("2 failing · 2 progressing · 1 pending · 1 node not ready"), "{screen}");
         assert!(screen.contains("(Rollouts still loading…)"), "the tile still loading is named: {screen}");
         let at = |s: &str| screen.find(s).unwrap_or_else(|| panic!("{s}: {screen}"));
         assert!(at("│Nodes") < at("│Pods") && at("│Pods") < at("│Deployments"));
@@ -5969,10 +5978,33 @@ mod pulses {
     }
 
     #[test]
+    fn the_title_says_when_something_last_arrived() {
+        let mut app = opened("all");
+        assert!(!render_at(&mut app, 120, 40).contains("updated"));
+        let mut app = mixed();
+        app.now += 3;
+        let screen = render_at(&mut app, 120, 40);
+        let title = screen.lines().nth(1).unwrap();
+        assert!(title.contains("╭ Pulses · all namespaces ─") && title.contains(" updated 3s ago ╮"), "{title}");
+    }
+
+    #[test]
+    fn a_tall_screen_gives_each_bar_its_own_line() {
+        let mut app = mixed();
+        let row_below = |app: &mut App, h: u16| {
+            let buf = buffer(app, 120, h);
+            let (x, y) = find(&buf, "│Nodes");
+            (buf[(x + 7, y)].symbol().to_owned(), buf[(x + 1, y + 1)].symbol().to_owned())
+        };
+        assert_eq!(row_below(&mut app, 50), (" ".to_owned(), "━".to_owned()));
+        assert_eq!(row_below(&mut app, 30), ("━".to_owned(), "✓".to_owned()));
+    }
+
+    #[test]
     fn pulses_warnings_start_with_a_triangle() {
         let mut app = mixed();
         let screen = render_at(&mut app, 120, 40);
-        let header = screen.lines().position(|l| l.contains("Warnings (last hour)")).unwrap();
+        let header = screen.lines().position(|l| l.contains("Warnings · last hour")).unwrap();
         let first = screen.lines().nth(header + 1).unwrap();
         assert!(first.trim_start_matches(['"', '│']).starts_with("▲ BackOff"), "{first:?}");
     }
@@ -5982,7 +6014,7 @@ mod pulses {
         let mut app = mixed();
         let buf = buffer(&mut app, 80, 24);
         let screen = screen_text(&buf);
-        assert!(screen.contains("Warnings (last hour)") && screen.contains("▲ BackOff"), "{screen}");
+        assert!(screen.contains("Warnings · last hour") && screen.contains("▲ BackOff"), "{screen}");
         assert!(screen.contains("Rollouts"), "the last tile row is drawn: {screen}");
         assert!(!screen.contains("╭──"), "no tile borders: {screen}");
         // The focused tile has the bar left of it, as before the borders.
@@ -6013,7 +6045,7 @@ mod pulses {
         let buf = buffer(&mut app, 120, 40);
         let (x, y) = find(&buf, "2 failing");
         assert_eq!(buf[(x, y)].fg, theme::health_style(Health::Error).fg.unwrap());
-        let (x, y) = find(&buf, "3 progressing");
+        let (x, y) = find(&buf, "2 progressing");
         assert_eq!(buf[(x, y)].fg, theme::health_style(Health::Warn).fg.unwrap());
         let (x, y) = find(&buf, "no access");
         assert_eq!(buf[(x, y)].fg, theme::label().fg.unwrap());
@@ -6022,7 +6054,9 @@ mod pulses {
         let (x, y) = find(&buf, "✗1");
         assert_eq!(buf[(x, y)].fg, theme::health_style(Health::Error).fg.unwrap());
         let (x, y) = find(&buf, "BackOff");
-        assert_eq!(buf[(x, y)].fg, theme::warn_text().fg.unwrap());
+        assert_eq!(buf[(x, y)].fg, theme::warn().fg.unwrap());
+        let (x, y) = find(&buf, "pod/apps/api-crash");
+        assert_eq!(buf[(x, y)].fg, theme::object().fg.unwrap());
         let (x, y) = find(&buf, "suspended 1");
         assert_eq!(
             buf[(x + 10, y)].fg,
@@ -6057,7 +6091,7 @@ mod pulses {
         events(&mut app, &[]);
         for (w, h) in [(80, 24), (100, 24), (120, 30), (80, 30)] {
             let screen = render_at(&mut app, w, h);
-            assert!(screen.contains("Warnings (last hour)"), "{w}x{h}\n{screen}");
+            assert!(screen.contains("Warnings · last hour"), "{w}x{h}\n{screen}");
         }
     }
 
@@ -6078,7 +6112,7 @@ mod pulses {
         assert_eq!(buf[(x, y)].fg, theme::ok().fg.unwrap());
         let screen = render_at(&mut app, 120, 30);
         assert!(screen.contains("no metrics-server"), "{screen}");
-        assert!(screen.contains("Warnings (last hour)") && screen.contains("none"), "{screen}");
+        assert!(screen.contains("Warnings · last hour") && screen.contains("none"), "{screen}");
         insta::assert_snapshot!(screen);
     }
 
@@ -6576,17 +6610,23 @@ fn log_rows(screen: &str) -> Vec<String> {
 #[test]
 fn logs_show_container_tabs_for_two_containers() {
     theme::with(theme::Palette::dark(), || {
+        let accent = theme::brand().bg.unwrap();
         let mut app = all_container_logs_named(("checkout", "envoy"), &[], &["a line"]);
         let mut term = Terminal::new(TestBackend::new(120, 20)).unwrap();
         term.draw(|f| draw(f, &mut app)).unwrap();
         let buf = term.backend().buffer();
         let row = row_text(buf, 2);
         let words: Vec<&str> = row.trim_matches(|c| c == '│' || c == ' ').split_whitespace().collect();
-        assert_eq!(words.join(" "), "checkout envoy all containers c next", "{row}");
-        assert!(row.contains("envoy   all containers   c next"), "{row}");
+        assert_eq!(
+            words.join(" "),
+            "checkout envoy all containers c next window tail wrap off timestamps off",
+            "{row}"
+        );
+        assert!(row.trim_end_matches('"').ends_with("timestamps off│"), "the switches are at the right: {row}");
+        assert!(row.contains("envoy   all containers  c next"), "{row}");
         // None picked: `all containers` is the chip.
         let x = row.chars().position(|c| c == 'a').unwrap() as u16;
-        assert_eq!(buf[(x, 2)].bg, Color::Indexed(236), "{row}");
+        assert_eq!(buf[(x, 2)].bg, accent, "{row}");
         // `c` picks the first container: the chip moves to it.
         keys(&mut app, "c");
         let mut term = Terminal::new(TestBackend::new(120, 20)).unwrap();
@@ -6594,10 +6634,33 @@ fn logs_show_container_tabs_for_two_containers() {
         let buf = term.backend().buffer();
         let row = row_text(buf, 2);
         let x = row.chars().position(|c| c == 'c').unwrap() as u16;
-        assert_eq!(buf[(x, 2)].bg, Color::Indexed(236), "`checkout` is the chip: {row}");
+        assert_eq!(buf[(x, 2)].bg, accent, "`checkout` is the chip: {row}");
         let x = row.chars().position(|c| c == 'a').unwrap() as u16;
-        assert_ne!(buf[(x, 2)].bg, Color::Indexed(236), "{row}");
+        assert_ne!(buf[(x, 2)].bg, accent, "{row}");
     });
+}
+
+#[test]
+fn a_narrow_log_keeps_its_switches_in_the_title() {
+    let mut app = all_container_logs_named(("checkout", "envoy"), &[], &["a line"]);
+    let screen = render_at(&mut app, 80, 20);
+    let title = screen.lines().nth(1).unwrap();
+    assert!(title.contains("wrap off timestamps off"), "{screen}");
+    assert!(!screen.lines().nth(2).unwrap().contains("wrap"), "{screen}");
+}
+
+#[test]
+fn json_details_line_up_unless_the_line_would_wrap_for_it() {
+    let long = format!(r#"{{"msg":"a","k":"{}"}}"#, "x".repeat(92));
+    let mut app = json_logs(&[r#"{"msg":"twelve chars","k":"1"}"#, r#"{"msg":"b","k":"2"}"#, &long]);
+    keys(&mut app, "J");
+    let screen = render_at(&mut app, 100, 14);
+    let column = |k: &str| screen.lines().find_map(|l| l.find(k)).unwrap_or_else(|| panic!("{k}: {screen}"));
+    assert_eq!(column("k=1"), column("k=2"), "{screen}");
+    keys(&mut app, "w");
+    let screen = render_at(&mut app, 100, 14);
+    assert!(screen.contains("twelve chars     k=1") && screen.contains("b                k=2"), "{screen}");
+    assert!(screen.contains("│a k=xxx"), "a full row is not pushed onto a second: {screen}");
 }
 
 #[test]

@@ -877,6 +877,20 @@ impl LogView {
         }
     }
 
+    /// A kubelet timestamp as drawn: `08:21:44.102` (UTC, as it came), with
+    /// the date in front (`12-26 08:21:44.102`) unless that is `now`'s.
+    pub fn clock(ts: &str, now: i64) -> String {
+        let parts = || {
+            let (date, time) = ts.strip_suffix('Z')?.split_once('T')?;
+            let (time, fraction) = time.split_once('.').unwrap_or((time, ""));
+            Some((date, date.get(5..)?, time, fraction))
+        };
+        let Some((date, day, time, fraction)) = parts() else { return ts.to_owned() };
+        let millis: String = fraction.chars().chain("000".chars()).take(3).collect();
+        let today = k8s_openapi::jiff::Timestamp::from_second(now).map(|t| t.to_string()).unwrap_or_default();
+        if today.starts_with(date) { format!("{time}.{millis}") } else { format!("{day} {time}.{millis}") }
+    }
+
     /// Line `index` (kubelet timestamp and all) as pretty JSON, when `J`
     /// is on and the message is a JSON object. Parsed once per line.
     pub fn pretty(&self, index: usize, line: &str) -> Option<std::rc::Rc<PrettyJson>> {
@@ -915,8 +929,9 @@ pub struct PrettyJson {
     pub ts: Option<String>,
     /// The level, upper-cased, and how bad it is by the rule `!` uses.
     pub level: Option<(String, Severity)>,
-    /// The message, then `key=value` for the other fields.
-    pub body: String,
+    pub message: String,
+    /// `key=value` for the other fields.
+    pub details: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -947,19 +962,30 @@ impl PrettyJson {
             let raw = fields.remove(at).1;
             string(&raw).unwrap_or_else(|| compact(raw.get()))
         });
-        let mut body = message.map(|m| one_line(&m)).unwrap_or_default();
+        let message = message.map(|m| one_line(&m)).unwrap_or_default();
+        let mut details = String::new();
         for (k, v) in &fields {
-            if !body.is_empty() {
-                body.push(' ');
+            if !details.is_empty() {
+                details.push(' ');
             }
-            body.push_str(&one_line(k));
-            body.push('=');
+            details.push_str(&one_line(k));
+            details.push('=');
             match string(v) {
-                Some(s) => body.push_str(&one_line(&s)),
-                None => body.push_str(&compact(v.get())),
+                Some(s) => details.push_str(&one_line(&s)),
+                None => details.push_str(&compact(v.get())),
             }
         }
-        Some(Self { ts, level, body })
+        Some(Self { ts, level, message, details })
+    }
+
+    /// The message and the details as one text.
+    #[cfg(test)]
+    fn body(&self) -> String {
+        [self.message.as_str(), self.details.as_str()]
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// Characters drawn, with or without the line's own timestamp.
@@ -967,7 +993,8 @@ impl PrettyJson {
         let ts = if timestamps { self.ts.as_ref().map_or(0, |t| t.chars().count() + 1) } else { 0 };
         // Drawn padded to five characters so the messages line up.
         let level = self.level.as_ref().map_or(0, |(l, _)| l.chars().count().max(5) + 1);
-        ts + level + self.body.chars().count()
+        let (message, details) = (self.message.chars().count(), self.details.chars().count());
+        ts + level + message + usize::from(message > 0 && details > 0) + details
     }
 }
 
@@ -1618,25 +1645,39 @@ mod tests {
     }
 
     #[test]
+    fn a_log_time_is_short_and_dated_unless_today() {
+        let now = 1_767_225_600 + 3600; // 2026-01-01T01:00:00Z
+        assert_eq!(LogView::clock("2026-01-01T00:21:44.102345678Z", now), "00:21:44.102");
+        assert_eq!(LogView::clock("2026-01-01T00:21:44Z", now), "00:21:44.000");
+        assert_eq!(LogView::clock("2026-01-01T00:21:44.5Z", now), "00:21:44.500");
+        assert_eq!(LogView::clock("2025-12-31T23:59:59.9Z", now), "12-31 23:59:59.900");
+        assert_eq!(LogView::clock("not a timestamp, kept", now), "not a timestamp, kept");
+    }
+
+    #[test]
     fn pretty_json_reads_levels_messages_and_fields() {
         let p = PrettyJson::parse(r#"{"level":"error","msg":"boom","user":"a","n":3}"#).unwrap();
-        assert_eq!((p.level.clone(), p.body.as_str()), (Some(("ERROR".into(), Severity::Error)), "boom user=a n=3"));
+        assert_eq!((p.level.clone(), p.body().as_str()), (Some(("ERROR".into(), Severity::Error)), "boom user=a n=3"));
         for key in ["level", "lvl", "severity"] {
             let p = PrettyJson::parse(&format!(r#"{{"{key}":"warn","message":"m"}}"#)).unwrap();
             assert_eq!(p.level, Some(("WARN".into(), Severity::Warn)), "{key}");
-            assert_eq!(p.body, "m");
+            assert_eq!(p.body(), "m");
         }
         let p = PrettyJson::parse(r#"{"level":"info","msg":"error budget"}"#).unwrap();
         assert_eq!(p.level.unwrap().1, Severity::Other, "the colour follows `!`");
         let p = PrettyJson::parse(r#"{"ts":"t","time":1,"msg":"x"}"#).unwrap();
-        assert_eq!((p.ts.as_deref(), p.body.as_str()), (Some("t"), "x time=1"));
+        assert_eq!((p.ts.as_deref(), p.body().as_str()), (Some("t"), "x time=1"));
         for raw in ["[1]", "{", "{}", "\"s\"", "{\"a\":1} trailing"] {
             assert!(PrettyJson::parse(raw).is_none(), "{raw}");
         }
         let p = PrettyJson::parse("{\"msg\":\"a\\nb\"}").unwrap();
-        assert_eq!(p.body, "a\\nb", "newlines stay on one line");
+        assert_eq!(p.body(), "a\\nb", "newlines stay on one line");
         let p = PrettyJson::parse("{\"z\":1,\"msg\":\"m\",\"a\\n\":{\"y\": [1, 2],\"b\":\"x y\"}}").unwrap();
-        assert_eq!(p.body, "m z=1 a\\n={\"y\":[1,2],\"b\":\"x y\"}", "source order, keys on one line, nested compact");
+        assert_eq!(
+            p.body(),
+            "m z=1 a\\n={\"y\":[1,2],\"b\":\"x y\"}",
+            "source order, keys on one line, nested compact"
+        );
     }
 
     #[test]
@@ -1651,7 +1692,7 @@ mod tests {
         assert_eq!(l.pretty.borrow().len(), 1, "only lines starting with {{ are cached");
         l.push((0..LOG_LINES).map(|i| format!(r#"{{"msg":"{i}"}}"#)).collect());
         assert!(l.pretty.borrow().is_empty(), "indexes moved");
-        assert_eq!(l.pretty(0, &l.lines[0]).unwrap().body, "0");
+        assert_eq!(l.pretty(0, &l.lines[0]).unwrap().body(), "0");
     }
 
     #[test]
