@@ -56,6 +56,11 @@ Inspired by [k9s](https://github.com/derailed/k9s). This is an independent rewri
 
 ![Xray: a Rollout with its stable and canary ReplicaSets, Services and pods](docs/images/xray.png)
 
+**Describe** (`d`): a card per container, the failing one framed in red, with the conditions and
+the events.
+
+![Describe of a crash-looping pod: overview and conditions, the container's card, the events](docs/images/describe.png)
+
 **Commands** (`:`): any kind, alias or command, ranked as you type.
 
 ![The command popup listing kinds that match "de"](docs/images/command.png)

@@ -21,6 +21,11 @@ comments). Examples:
       -s 'explain | wait:Running ; keys:/init-stuck<enter> ; keys:X ; sleep:3 ; shot' \\
       -- kpilot --context kind-local-k8s-cluster --readonly -n broken pods
 
+    # A README screenshot (docs/images): 156x36 with the sidebar, else 120x30
+    uv run --with pyte --with pillow scripts/tui_snap.py --full --cols 156 --rows 36 \\
+      --out docs/images -s 'describe | wait:cart- ; keys:d ; wait:OVERVIEW ; shot' \\
+      -- kpilot --context kind-k9srs-dev -n shop pods
+
 Each launch gets a clean environment (PATH, HOME, KUBECONFIG, LANG kept;
 fresh XDG_* dirs) so the user's TUI config doesn't leak in, unless
 --keep-env. Terminal queries (DA1) are answered so a TUI that waits for them
@@ -66,6 +71,18 @@ FONTS = [
     ("/usr/share/fonts/TTF/DejaVuSansMono.ttf", None, None),
 ]
 CELL_W, CELL_H, SIZE = 16, 32, 26
+# Around the screen in a --full image, as in docs/images.
+MARGIN, FULL_BG = 18, (12, 12, 14)
+
+
+class Screen(pyte.Screen):
+    """pyte drops SGR 2 (dim); keep it in `italics`, which kpilot never uses."""
+
+    def select_graphic_rendition(self, *attrs, **kwargs):
+        # In a colour (38;5;2) a 2 is no dim.
+        if attrs and attrs[0] not in (38, 48, 58):
+            attrs = [b for a in attrs for b in {2: (3,), 22: (22, 23)}.get(a, (a,))]
+        super().select_graphic_rendition(*attrs, **kwargs)
 
 
 def tokens(spec):
@@ -104,21 +121,29 @@ def fonts():
     return f, f
 
 
-def render(screen, path, font, bold):
-    img = Image.new("RGB", (screen.columns * CELL_W, screen.lines * CELL_H), BG)
+def render(screen, path, font, bold, full):
+    back = FULL_BG if full else BG
+    img = Image.new("RGB", (screen.columns * CELL_W, screen.lines * CELL_H), back)
     d = ImageDraw.Draw(img)
     for y in range(screen.lines):
         row = screen.buffer[y]
         for x in range(screen.columns):
             ch = row[x]
-            fg, bg = colour(ch.fg, FG), colour(ch.bg, BG)
+            fg, bg = colour(ch.fg, FG), colour(ch.bg, back)
             if ch.reverse:
                 fg, bg = bg, fg
-            if bg != BG:
+            if ch.italics:
+                fg = tuple((f + b) // 2 for f, b in zip(fg, bg))
+            if bg != back:
                 d.rectangle([x * CELL_W, y * CELL_H, (x + 1) * CELL_W - 1, (y + 1) * CELL_H - 1], fill=bg)
             if ch.data.strip():
                 d.text((x * CELL_W, y * CELL_H + 2), ch.data, font=bold if ch.bold else font, fill=fg)
-    img.resize((img.width // 2, img.height // 2), Image.LANCZOS).save(path)
+    if full:
+        framed = Image.new("RGB", (img.width + 2 * MARGIN, img.height + 2 * MARGIN), back)
+        framed.paste(img, (MARGIN, MARGIN))
+        framed.save(path, optimize=True)
+    else:
+        img.resize((img.width // 2, img.height // 2), Image.LANCZOS).save(path)
 
 
 def environment(keep):
@@ -134,7 +159,7 @@ def environment(keep):
 
 def scene(name, steps, cmd, args, font, bold):
     env, tmp = environment(args.keep_env)
-    screen = pyte.Screen(args.cols, args.rows)
+    screen = Screen(args.cols, args.rows)
     stream = pyte.ByteStream(screen)
     pid, fd = pty.fork()
     if pid == 0:
@@ -198,7 +223,7 @@ def run_steps(name, steps, fd, pump, text, screen, args, font, bold):
             pump(float(arg))
         elif kind == "shot":
             base = os.path.join(args.out, name)
-            render(screen, base + ".png", font, bold)
+            render(screen, base + ".png", font, bold, args.full)
             with open(base + ".txt", "w") as f:
                 f.write(text() + "\n")
             print(base + ".png")
@@ -215,6 +240,7 @@ def main():
     ap.add_argument("--out", default="snaps", help="directory for NAME.png and NAME.txt (default: snaps)")
     ap.add_argument("--cols", type=int, default=160)
     ap.add_argument("--rows", type=int, default=45)
+    ap.add_argument("--full", action="store_true", help="full size with a margin, as in docs/images")
     ap.add_argument("--timeout", type=float, default=20, help="seconds a wait: step waits")
     ap.add_argument("--keep-env", action="store_true", help="pass the whole environment through")
     ap.add_argument("cmd", nargs=argparse.REMAINDER, help="-- CMD [ARGS...]")
