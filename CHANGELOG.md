@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.60.0 — The logs of a whole workload in one view
+- `l` on a Deployment, StatefulSet, DaemonSet, ReplicaSet, Job, Argo Rollout or Service shows the logs of all its pods in one view, merged by time. Each line starts with its pod.
+- On an Argo Rollout each line also says stable or canary (active or preview for blue-green), so you can compare them. `c` shows one role or one pod at a time, and `/canary` works too.
+- Pods join and leave while the view is open, so you can follow a rollout from start to finish. With more than 20 streams, the newest pods show and the title says how many: `20 of 34 pods`.
+
 ## v0.59.1 — Leave k9s-rs's config and state where they are
 - kpilot no longer takes the files of the separate project now called k9s-rs. On its first start it copies k9s-rs's saved state (the namespaces on your keys, the last update check) instead of moving it, and the notice about the old config file says to copy it, not move it.
 
