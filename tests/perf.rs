@@ -163,7 +163,7 @@ fn pulses_over_five_thousand_pods_and_a_thousand_warnings() {
     let mut term = Terminal::new(TestBackend::new(200, 60)).unwrap();
     term.draw(|f| kpilot::ui::draw(f, &mut app)).unwrap();
     let screen = format!("{:?}", term.backend().buffer());
-    assert!(screen.contains("Pods 5000"), "{screen}");
+    assert!(screen.contains("running 5000"), "{screen}");
     let frames = 100;
     let per_frame = time("draw 100 pulses frames, 200x60 (UI)", Duration::from_millis(16 * frames), || {
         let start = Instant::now();
