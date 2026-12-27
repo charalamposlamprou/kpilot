@@ -222,6 +222,45 @@ pub fn compare_doc(a: &ReleaseDetail, b: &ReleaseDetail, reveal: bool, mode: Hel
     if out.is_empty() { NO_DIFFERENCES.to_owned() } else { out.join("\n") }
 }
 
+/// What going from `a` to `b` changes, in a line or two, for a confirm: how
+/// many values, and which objects. Never a value.
+pub fn change_summary(a: &ReleaseDetail, b: &ReleaseDetail) -> Vec<String> {
+    /// The most objects named.
+    const NAMED: usize = 3;
+    let mut values = Vec::new();
+    diff_values(Some(&a.values), Some(&b.values), "", Slot::root(HelmValues::All), false, &mut values);
+    // `- a.b: ••••` and `+ a.b: ••••` are one value.
+    let path = |l: &String| l.trim_start().get(2..).and_then(|l| l.split(": ").next()).map(str::to_owned);
+    let paths: std::collections::BTreeSet<String> = values.iter().filter_map(path).collect();
+    // An object's heading is indented less than its lines.
+    let manifest = diff_manifests(&a.manifest, &b.manifest, false);
+    let headings = manifest.iter().filter_map(|l| l.strip_prefix("  ").filter(|l| !l.starts_with(' ')));
+    let objects: Vec<String> = headings
+        .map(|l| match l.split_once(": ") {
+            Some((label, how @ ("added" | "removed"))) => format!("{label} ({how})"),
+            Some((label, _)) => label.to_owned(),
+            None => l.to_owned(),
+        })
+        .collect();
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
+    let mut out = Vec::new();
+    if !paths.is_empty() {
+        out.push(format!("changes {} value{}", paths.len(), plural(paths.len())));
+    }
+    if !objects.is_empty() {
+        let named = objects.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
+        let more = match objects.len().saturating_sub(NAMED) {
+            0 => String::new(),
+            n => format!(" and {n} more"),
+        };
+        out.push(format!("changes {} object{}: {named}{more}", objects.len(), plural(objects.len())));
+    }
+    if out.is_empty() {
+        out.push("nothing differs between the two".into());
+    }
+    out
+}
+
 /// `user` merged into `defaults`, as Helm coalesces values.
 fn merged(defaults: &Value, user: &Value) -> Value {
     match (defaults, user) {

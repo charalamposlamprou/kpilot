@@ -41,7 +41,7 @@ use crate::app::{App, AppEvent, Effect, FlashLevel, TextKind, ViewId};
 use crate::cluster::exec::ExecFailure;
 use crate::cluster::kube::{KubeCluster, connect_opts};
 use crate::cluster::kubeconfig_edit::{self, Source as KubeconfigSource};
-use crate::cluster::{Cluster, ClusterError, KubeconfigNow, WatchParams, cache};
+use crate::cluster::{Cluster, ClusterError, KubeconfigNow, WatchParams, cache, helm_cli};
 use crate::config::{Settings, SharedConfig};
 use crate::explain_gather::{drift_view, gather, lookup_managed};
 use crate::model::access::{self, Checked};
@@ -1856,6 +1856,28 @@ impl Executor {
                     let _ = tx.send(AppEvent::ContextsRead(result));
                 });
             }
+            Effect::PlanHelmRollback(rollback) => {
+                let source = self.kubeconfig.clone();
+                tokio::spawn(async move {
+                    let server = cluster.info().server.clone();
+                    let context = rollback.what.context.clone();
+                    let ready = tokio::task::spawn_blocking(move || helm_cli::ready(&source, &context, &server));
+                    let plan = async {
+                        ready.await.map_err(|e| e.to_string())??;
+                        let records = [rollback.newest_record.clone(), rollback.record.clone()];
+                        let read = read_releases(&*cluster, &records).await?;
+                        let [now, then] = &read[..] else { return Err("the revisions can't be read".into()) };
+                        Ok(helm::change_summary(now, then))
+                    };
+                    let plan = plan.await;
+                    let _ = tx.send(AppEvent::HelmRollbackPlanned { rollback, plan });
+                });
+            }
+            Effect::HelmRollback(rollback) => {
+                let source = self.kubeconfig.clone();
+                let doing = format!("rolling {} back to revision {}…", rollback.what, rollback.what.revision);
+                self.action(Status::new(doing), helm_rollback(cluster, source, *rollback));
+            }
             Effect::DeleteContext(removal) => {
                 let source = self.kubeconfig.clone();
                 tokio::spawn(async move {
@@ -2632,6 +2654,39 @@ fn delete_count(force: bool, finished: usize, total: usize, what: &str) -> Strin
 /// first that can't be read says why. Never logged: they hold the
 /// release's values. An error names the record and the reason (the API's
 /// message, a timeout, not decodable), never anything of its content.
+/// `helm rollback`, if the release is still as it was when it was asked.
+async fn helm_rollback(
+    cluster: Arc<dyn Cluster>,
+    source: Arc<KubeconfigSource>,
+    rollback: crate::app::HelmRollback,
+) -> Result<String, String> {
+    let (what, newest) = (rollback.what, rollback.newest);
+    // A newer revision has its record beside the newest one's.
+    let mut next = rollback.newest_record;
+    if let Some(name) = next.name.strip_suffix(&format!("v{newest}")) {
+        next.name = format!("{name}v{}", newest + 1);
+        let get = cluster.get(&next.kind, next.namespace.as_deref(), &next.name);
+        match tokio::time::timeout(RELEASE_TIMEOUT, get).await {
+            Ok(Ok(_)) => return Err(format!("{what} has a revision {} since: nothing changed", newest + 1)),
+            Ok(Err(e)) if e.to_string().to_lowercase().contains("not found") => {}
+            Ok(Err(e)) => return Err(format!("{what}: {e}: nothing changed")),
+            Err(_) => return Err(format!("{what}: timed out: nothing changed")),
+        }
+    }
+    let server = cluster.info().server.clone();
+    tokio::task::spawn_blocking(move || {
+        let helm = helm_cli::ready(&source, &what.context, &server)?;
+        let done = helm_cli::rollback(&source, &helm, &what, HELM_PATIENCE);
+        tracing::info!(release = %what, revision = what.revision, ok = done.is_ok(), "helm rollback");
+        done.map(|()| format!("rolled {what} back to revision {}", what.revision))
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()))
+}
+
+/// Longer than the five minutes `helm` gives its hooks by itself.
+const HELM_PATIENCE: Duration = Duration::from_secs(6 * 60);
+
 async fn read_releases(cluster: &dyn Cluster, records: &[ObjectRef]) -> Result<Vec<ReleaseDetail>, String> {
     let mut details = Vec::with_capacity(records.len());
     for r in records {
@@ -5419,6 +5474,82 @@ mod tests {
         // What remains: the two clusters with users of their names, as pairs.
         let names: Vec<_> = contexts.unwrap().into_iter().map(|c| (c.context, c.paired)).collect();
         assert_eq!(names, [("kind-local".to_owned(), true), ("eks-a".to_owned(), true)]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// `ctrl-l` on a release's revision, through the runtime: planned, run
+    /// by a fake `helm`, and refused once the release has moved on.
+    #[tokio::test]
+    async fn a_helm_rollback_is_planned_run_and_refused_when_the_release_changed() {
+        use base64::Engine;
+        let dir = std::env::temp_dir().join(format!("kpilot-helm-rollback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(
+            dir.join("config"),
+            "apiVersion: v1\nkind: Config\ncontexts:\n  - name: kind-dev\n    context: { cluster: c, user: u }\n\
+             clusters:\n  - name: c\n    cluster: { server: \"https://127.0.0.1:6443\" }\nusers:\n  - name: u\n    user: { token: k }\n",
+        )
+        .unwrap();
+        crate::cluster::exec::tests::script(&bin, "helm", "echo \"$*\" >> \"$(dirname \"$0\")/../calls\"");
+        let cluster = Arc::new(FakeCluster::new());
+        let record = |v: i64| {
+            let release = serde_json::json!({"name": "web", "namespace": "shop", "version": v,
+                "info": {"status": "deployed"}, "chart": {}, "config": {"replicas": v}, "manifest": ""});
+            serde_json::from_value(serde_json::json!({"apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": {"name": format!("sh.helm.release.v1.web.v{v}"), "namespace": "shop",
+                    "labels": {"owner": "helm", "name": "web", "version": v.to_string()}},
+                "data": {"release": base64::engine::general_purpose::STANDARD.encode(release.to_string())}}))
+            .unwrap()
+        };
+        cluster.insert("configmaps", record(1));
+        cluster.insert("configmaps", record(2));
+        let (mut exec, mut rx) = executor(cluster.clone());
+        exec.kubeconfig = Arc::new(KubeconfigSource {
+            path: Some(dir.join("config")),
+            search_path: Some(std::env::join_paths([bin, "/usr/bin".into(), "/bin".into()]).unwrap()),
+            ..KubeconfigSource::default()
+        });
+        let at = |v: i64| object("cm", &format!("sh.helm.release.v1.web.v{v}"));
+        let rollback = Box::new(crate::app::HelmRollback {
+            what: crate::cluster::helm_cli::Rollback {
+                context: "kind-dev".into(),
+                namespace: "shop".into(),
+                release: "web".into(),
+                revision: 1,
+                secret: false,
+            },
+            newest: 2,
+            status: "deployed".into(),
+            newest_record: at(2),
+            record: at(1),
+            charts: (String::new(), String::new()),
+        });
+        exec.run(Effect::PlanHelmRollback(rollback.clone()));
+        let planned = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap();
+        assert!(
+            matches!(&planned, Some(AppEvent::HelmRollbackPlanned { plan: Ok(p), .. }) if *p == ["changes 1 value"]),
+            "{planned:?}"
+        );
+        let mut run = async |exec: &mut Executor| {
+            exec.run(Effect::HelmRollback(rollback.clone()));
+            loop {
+                match tokio::time::timeout(Duration::from_secs(10), rx.recv()).await.unwrap() {
+                    Some(AppEvent::Finished { result, .. }) => return result,
+                    Some(AppEvent::Progress { .. }) => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+        };
+        assert_eq!(run(&mut exec).await, Ok("rolled release shop/web back to revision 1".into()));
+        let calls = || std::fs::read_to_string(dir.join("calls")).unwrap().lines().count();
+        assert_eq!(calls(), 1);
+        // Helm made revision 3, or someone else did: what was confirmed no
+        // longer holds.
+        cluster.insert("configmaps", record(3));
+        assert_eq!(run(&mut exec).await, Err("release shop/web has a revision 3 since: nothing changed".into()));
+        assert_eq!(calls(), 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

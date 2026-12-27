@@ -184,8 +184,14 @@ fn view_section(app: &App) -> Section {
                     ("v", "values: the values set for the revision; strings masked, numbers, booleans and image tags shown"),
                     ("D", "compare the revision with the one before it, or the two marked: values by path, objects by line"),
                     ("space", "mark the revision and move down: with two marked, D compares those"),
-                    ("c", "copy the revision's number (as helm rollback takes it)"),
+                    ("c", "copy the revision's number"),
                 ]);
+                if !app.readonly {
+                    keys.push((
+                        "^l",
+                        "roll the release back to the revision, with helm (says what changes, asks first)",
+                    ));
+                }
                 format!("History of release {name}")
             }
             TableMode::Containers { .. } => {

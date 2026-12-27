@@ -751,8 +751,8 @@ in its explain (`rolled back` in place of the age after a rollback).
 and UPDATED, the latest revision of each, live, as `helm list` has them (uninstalled ones kept
 with `--keep-history` are hidden). `enter` or `h` opens a release's revisions: REVISION,
 UPDATED, STATUS, CHART, APP VERSION and Helm's DESCRIPTION, `◆` on the deployed one; `c` copies
-the revision (for `helm rollback`). They are read from Helm's own records, the Secrets (and
-ConfigMaps, when you may read them) labelled `owner=helm`: no `helm` binary is run. A record
+the revision, and `ctrl-l` rolls the release back to it (below). They are read from Helm's own records, the Secrets (and
+ConfigMaps, when you may read them) labelled `owner=helm`: without the `helm` binary. A record
 holds the release's values, which may be secrets; for these lists kpilot decodes only the
 chart's name and versions and the revision's status, description and time, and shows, keeps or
 logs nothing else (a record that doesn't decode shows `-`). Without access to Secrets, `:helm`
@@ -770,9 +770,17 @@ On a revision in that history:
 They are documents: `/` searches, `w` wraps, `F` is fullscreen, `esc` goes back. `x` shows the
 values as they are, after asking, in that view only; `x` again, or leaving the view, masks
 them. `r` reads the record again. The record (two for `D`) is read when the view opens, one get
-each with a 5 s limit, kept only while the view is open and never logged. Nothing here changes
-anything: there is no rollback or uninstall (use `helm`). All of it works with `--readonly`; no
-watch runs unless one of these views is open.
+each with a 5 s limit, kept only while the view is open and never logged. All of them work with
+`--readonly`; no watch runs unless one of these views is open.
+
+`ctrl-l` on an older revision rolls the release back to it. It runs `helm rollback`, so `helm` must
+be installed; it is the only thing kpilot uses it for. The confirm (Cancel first) says how the chart
+changes, how many values and which objects, never a value: mark two revisions and press `D` for
+those. It is refused with `--readonly` or a read-only context, when a guardrail says so (action
+`rollback`, resource `helm`), when the kubeconfig's context leads to another server than the one
+kpilot is connected to, and when the release got a newer revision since you asked. Once started,
+`helm` runs to its end, also if you quit: stopped halfway, a release stays locked. Uninstalling is
+left to `helm`.
 
 ### Config file
 

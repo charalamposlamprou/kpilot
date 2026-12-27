@@ -5,6 +5,7 @@ pub mod cache;
 pub mod disconnected;
 pub mod exec;
 pub mod fake;
+pub mod helm_cli;
 pub mod kube;
 pub mod kubeconfig_edit;
 

@@ -1066,11 +1066,14 @@ fn key_grid(app: &App) -> KeyGrid {
                 // A row is a revision: its images, nothing else.
                 TableMode::WorkloadHistory { .. } => look.push(col(ALWAYS, [h("c", "copy images")])),
                 // A row is a revision: its documents, and its number.
-                TableMode::ReleaseHistory { .. } => look.extend([
-                    col(ALWAYS, [h("m", "manifest"), h("v", "values")]),
-                    col(HIGH, [h("n", "notes"), h("D", "compare")]),
-                    col(MEDIUM, [hint("c", "copy revision", MEDIUM)]),
-                ]),
+                TableMode::ReleaseHistory { .. } => {
+                    look.extend([
+                        col(ALWAYS, [h("m", "manifest"), h("v", "values")]),
+                        col(HIGH, [h("n", "notes"), h("D", "compare")]),
+                        col(MEDIUM, [hint("c", "copy", MEDIUM)]),
+                    ]);
+                    change.push(col(ALWAYS, [write("^l", "rollback", HIGH)]));
+                }
                 // A row is a release: its history.
                 TableMode::Releases => look.push(col(ALWAYS, [h("h", "history"), hint("c", "copy", LOW)])),
                 TableMode::Containers { .. } => {

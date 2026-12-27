@@ -5429,7 +5429,7 @@ fn h_history_is_offered_on_workloads_and_their_explain_and_c_in_their_history() 
         assert_eq!(grid_hint(&helm, k), None, ":helm: {k}");
     }
     keys(&mut helm, "\n");
-    assert_eq!(grid_hint(&helm, "c").as_deref(), Some("copy revision"));
+    assert_eq!(grid_hint(&helm, "c").as_deref(), Some("copy"));
     assert_eq!(grid_hint(&helm, "enter"), None);
 }
 
@@ -7010,5 +7010,22 @@ fn l_logs_is_named_on_exactly_the_kinds_where_it_works() {
         let said = ["logs, previous logs", "logs of all its pods, in one view"];
         let named = help.iter().any(|(k, d)| k.starts_with('l') && said.contains(d));
         assert_eq!(named, works, "{} in ?", kind.full_name());
+    }
+}
+
+#[test]
+fn a_helm_release_history_offers_rollback_but_not_read_only() {
+    let mut app = helm_releases();
+    keys(&mut app, "j\n");
+    rows_on_top(&mut app, release_revisions());
+    for (readonly, offered) in [(false, true), (true, false)] {
+        app.readonly = readonly;
+        let screen = render_at(&mut app, 80, 24);
+        assert_eq!(screen.contains(" ^l  rollback"), offered, "{screen}");
+        assert_eq!(help_for(&app).iter().any(|(k, d)| *k == "^l" && d.contains("roll the release back")), offered);
+        let wide = render_at(&mut app, 120, 24);
+        for key in [" m  manifest", " v  values", " D  compare", " n  notes"] {
+            assert!(wide.contains(key), "{key}: {wide}");
+        }
     }
 }

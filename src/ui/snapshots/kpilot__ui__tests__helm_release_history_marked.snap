@@ -11,5 +11,5 @@ expression: screen
 "│▍●            1  120m          ● superseded    web-1.1.0    1.27.3         Install complete                           │"
 "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
 " helm(all) › web › history                                                                                              "
-"  :  command   esc  back    space  mark │  m  manifest   n  notes     c  copy revision │  ?  all keys                   "
-"  /  filter    ^z  faults               │  v  values     D  compare                    │  q  quit       kpilot v10.10.10"
+"  :  command   esc  back    space  mark │  m  manifest   n  notes   │  ^l  rollback │  ?  all keys                      "
+"  /  filter    ^z  faults               │  v  values     D  compare │               │  q  quit          kpilot v10.10.10"

@@ -1,16 +1,35 @@
 //! `m`, `n`, `v` and `D` on a Helm release's revision: its manifest, notes
 //! and values, and what changed between two revisions, as document views.
-//! Read-only: nothing here changes the cluster.
+//! `ctrl-l` rolls the release back to one, by running `helm`: the only
+//! thing here that changes the cluster.
 //!
 //! A view's revisions are read (one get each) when it opens and on `r`,
 //! kept in that view only and dropped with it. Each document is made when
 //! they arrive and when `x` or `a` changes how it is shown, never per
 //! frame; values are masked until `x`, and again once the view is left.
 
+use super::confirmation;
 use super::overlay::{Confirm, Overlay, Pending};
 use super::{App, Effect, HelmDoc, HelmText, ObjectRef, TableMode, TextKind, TextView, View, ViewId};
+use crate::cluster::helm_cli::Rollback;
+use crate::config::GuardAction;
+use crate::model::guardrail::{Verdict, evaluate};
 use crate::model::helm::{self, ReleaseDetail};
 use crate::model::row::Row;
+
+/// A release to roll back, as `ctrl-l` in its history asks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HelmRollback {
+    pub what: Rollback,
+    /// The newest revision when it was asked, its status, and its record.
+    pub newest: i64,
+    pub status: String,
+    pub newest_record: ObjectRef,
+    /// The record of the revision to go back to.
+    pub record: ObjectRef,
+    /// Their charts, with the version.
+    pub charts: (String, String),
+}
 
 /// A revision row's revision (its name).
 fn revision(row: &Row) -> i64 {
@@ -93,6 +112,98 @@ impl App {
             helm: Some(Box::new(helm)),
         }));
         vec![Effect::FetchRelease { view: id, records }]
+    }
+
+    /// `ctrl-l` in a release's history: asks what going back to the selected
+    /// revision would change, then for a confirm.
+    pub(super) fn plan_helm_rollback(&mut self) -> Vec<Effect> {
+        if self.readonly {
+            self.flash_warn("read-only mode: changes are disabled");
+            return Vec::new();
+        }
+        let Some((t, row)) = self.selected() else { return Vec::new() };
+        let TableMode::ReleaseHistory { namespace, name } = t.mode.clone() else { return Vec::new() };
+        let Some(newest) = t.model.rows().iter().max_by_key(|r| revision(r)).cloned() else { return Vec::new() };
+        if revision(&newest) == revision(&row) {
+            self.flash_info(format!("revision {} is the newest: pick an older one to go back to", row.name));
+            return Vec::new();
+        }
+        if self.guard_helm_rollback(&namespace).is_none() {
+            return Vec::new();
+        }
+        let (secrets, configmaps) = self.helm_kinds();
+        let record = |r: &Row| {
+            let record = r.record.as_ref()?;
+            let kind = if record.secret { secrets.clone() } else { configmaps.clone() };
+            Some(ObjectRef { kind, namespace: Some(namespace.clone()), name: record.name.clone() })
+        };
+        let (Some(newest_record), Some(old_record)) = (record(&newest), record(&row)) else {
+            self.flash_info(format!("revision {}'s record isn't known yet", row.name));
+            return Vec::new();
+        };
+        let cell = |r: &Row, at: usize| r.cells.get(at).cloned().unwrap_or_default();
+        vec![Effect::PlanHelmRollback(Box::new(HelmRollback {
+            what: Rollback {
+                context: self.info.context.clone(),
+                namespace,
+                release: name,
+                revision: revision(&row),
+                secret: row.record.as_ref().is_some_and(|r| r.secret),
+            },
+            newest: revision(&newest),
+            // STATUS and CHART.
+            status: cell(&newest, 2),
+            charts: (cell(&newest, 3), cell(&row, 3)),
+            newest_record,
+            record: old_record,
+        }))]
+    }
+
+    /// The guardrails' word on rolling a release in `namespace` back
+    /// (`rollback` on `helm` or `releases`), as [`App::guard`].
+    fn guard_helm_rollback(&mut self, namespace: &str) -> Option<bool> {
+        let names = ["helm", "releases", "release"];
+        let rules = &self.settings.guardrails;
+        match evaluate(rules, &self.info.context, Some(namespace), &names, GuardAction::Rollback) {
+            Verdict::Allow => Some(false),
+            Verdict::TypeName => Some(true),
+            Verdict::Deny(reason) => {
+                self.flash_warn(format!("blocked by guardrail: {reason}"));
+                None
+            }
+        }
+    }
+
+    /// The confirm for `rollback`, or why it can't be done.
+    pub(super) fn helm_rollback_planned(&mut self, rollback: HelmRollback, plan: Result<Vec<String>, String>) {
+        // Asked in a context since left.
+        if rollback.what.context != self.info.context {
+            return;
+        }
+        let changes = match plan {
+            Ok(_) if self.busy() => return self.flash_info("rollback plan ready; press ctrl-l again"),
+            Ok(changes) => changes,
+            Err(e) => return self.flash_error(e),
+        };
+        let Some(typed) = self.guard_helm_rollback(&rollback.what.namespace) else { return };
+        let (what, newest) = (&rollback.what, rollback.newest);
+        let failed = if rollback.status == "deployed" { String::new() } else { format!(" ({})", rollback.status) };
+        let mut lines =
+            vec![format!("Roll {} back from revision {newest}{failed} to revision {}?", what, what.revision)];
+        lines.push(match &rollback.charts {
+            (now, then) if now == then => format!("chart {now}, the same"),
+            (now, then) => format!("chart {now} → {then}"),
+        });
+        lines.extend(changes);
+        lines.push(format!("Helm runs its hooks and makes it revision {}. Stored data isn't rolled back.", newest + 1));
+        let typed = typed.then(|| what.release.clone());
+        self.overlay = Some(Overlay::Confirm(confirmation(
+            "Roll back",
+            lines,
+            "Roll back",
+            typed,
+            Pending::HelmRollback(Box::new(rollback)),
+        )));
     }
 
     /// A key in a Helm document view: `x` reveals (asking first) or masks,

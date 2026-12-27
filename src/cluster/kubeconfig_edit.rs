@@ -252,7 +252,12 @@ impl Source {
 
     /// The `kubectl` that would run, if it's there.
     fn kubectl(&self) -> Option<PathBuf> {
-        let program = Path::new(&self.kubectl);
+        self.program(&self.kubectl)
+    }
+
+    /// `program`, looked up on the search path unless it has a `/`.
+    pub(super) fn program(&self, program: impl AsRef<Path>) -> Option<PathBuf> {
+        let program = program.as_ref();
         if program.components().count() > 1 {
             return executable(program).then(|| program.to_owned());
         }
@@ -265,10 +270,18 @@ impl Source {
     fn command(&self, kubectl: &Path, verb: &str, name: &str) -> Command {
         let mut cmd = Command::new(kubectl);
         cmd.args(["config", verb]);
+        self.apply(&mut cmd);
+        cmd.arg("--").arg(name);
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        cmd
+    }
+
+    /// Has `cmd` (kubectl or helm) use this kubeconfig, and the environment
+    /// kpilot was started with.
+    pub(super) fn apply(&self, cmd: &mut Command) {
         if let Some(p) = &self.path {
             cmd.arg("--kubeconfig").arg(p);
         }
-        cmd.arg("--").arg(name);
         match &self.env {
             Some(env) => cmd.env("KUBECONFIG", env),
             None => cmd.env_remove("KUBECONFIG"),
@@ -279,8 +292,6 @@ impl Source {
         if let Some(path) = &self.search_path {
             cmd.env("PATH", path);
         }
-        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-        cmd
     }
 }
 
