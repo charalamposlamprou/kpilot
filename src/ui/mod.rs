@@ -808,11 +808,13 @@ const READ_ONLY: &str = "read-only";
 struct Col {
     cells: Vec<Hint>,
     priority: u8,
+    /// The version gives way to it: a table's `e edit` and `^d delete`.
+    over_version: bool,
 }
 
 /// A column of `cells`, ranked as given.
 fn col(priority: u8, cells: impl IntoIterator<Item = Hint>) -> Col {
-    Col { cells: cells.into_iter().collect(), priority }
+    Col { cells: cells.into_iter().collect(), priority, over_version: false }
 }
 
 /// `hints` two to a column, in order, each ranked by its best key.
@@ -919,7 +921,7 @@ fn change_cols(kk: help::KindKeys) -> Vec<Col> {
         workload.push(write("r", "restart", MEDIUM));
     }
     extras.extend(workload.chunks(2).map(<[Hint]>::to_vec));
-    let edit = col(HIGH, [write("e", "edit", HIGH), write("^d", "delete", HIGH)]);
+    let edit = Col { over_version: true, ..col(HIGH, [write("e", "edit", HIGH), write("^d", "delete", HIGH)]) };
     let mut cols = Vec::new();
     let mut extras = extras.into_iter();
     if let Some(first) = extras.next() {
@@ -927,10 +929,19 @@ fn change_cols(kk: help::KindKeys) -> Vec<Col> {
     }
     cols.push(edit);
     cols.extend(extras.map(|e| col(MEDIUM, e)));
+    if kk.argo_app {
+        cols.push(hard_refresh());
+    }
     if kk.kill {
         cols.push(col(LOW, [write("^k", "kill", LOW)]));
     }
     cols
+}
+
+/// An Application's `R`: last, in a column of its own. Under `t terminate`
+/// it would widen that column, and push it out.
+fn hard_refresh() -> Col {
+    col(LOWEST, [write("R", "hard refresh", LOWEST)])
 }
 
 /// An Argo Rollout's change keys, two to a column: the first column shows
@@ -1123,7 +1134,7 @@ fn key_grid(app: &App) -> KeyGrid {
                 // Nothing to change: it is fetched again.
                 look.push(col(ALWAYS, [h("r", "refresh")]));
             } else if !matches!(t.what, TextKind::WhatsNew | TextKind::CanI) {
-                if t.what == TextKind::Describe {
+                if matches!(t.what, TextKind::Describe { .. }) {
                     let kind = help::KindKeys::of(&t.target.kind);
                     if kind.pods {
                         look.push(col(HIGH, [h("l", "logs")]));
@@ -1139,10 +1150,16 @@ fn key_grid(app: &App) -> KeyGrid {
                 }
                 // The config file, not the cluster: read-only keeps it.
                 let mut keys = vec![if t.what == TextKind::Config { h("e", "edit") } else { write("e", "edit", HIGH) }];
-                if t.target.kind.is("", "secrets") && matches!(t.what, TextKind::Yaml { .. }) {
+                if t.target.kind.is("", "secrets")
+                    && matches!(t.what, TextKind::Yaml { .. } | TextKind::Describe { .. })
+                {
                     keys.push(h(
                         "x",
-                        if matches!(t.what, TextKind::Yaml { reveal: true }) { "mask" } else { "reveal" },
+                        if matches!(t.what, TextKind::Yaml { reveal: true } | TextKind::Describe { reveal: true }) {
+                            "mask"
+                        } else {
+                            "reveal"
+                        },
                     ));
                 }
                 change.push(col(ALWAYS, keys));
@@ -1204,6 +1221,7 @@ fn key_grid(app: &App) -> KeyGrid {
                 change.extend([
                     col(ALWAYS, [write("s", "sync", MEDIUM), write("r", "refresh", MEDIUM)]),
                     col(MEDIUM, [write("t", "terminate", MEDIUM)]),
+                    hard_refresh(),
                 ]);
             }
             if rollout {
@@ -1316,8 +1334,22 @@ fn version_line(app: &App) -> Line<'static> {
 /// group's from the left, so they give way from the right; the version
 /// ranks after the `ALWAYS` columns. A column that doesn't fit closes its
 /// group, and the next best is tried: what's left over is narrower than
-/// anything refused, and sits before the version.
+/// anything refused, and sits before the version. Where the version's room
+/// is what keeps a column marked `over_version` out, the version goes last.
 fn place(g: &KeyGrid, width: usize, version: &Line) -> Placed {
+    let first = place_with(g, width, version, (ALWAYS, 1, 0));
+    // Read-only, the change keys aren't drawn.
+    let Some(at) = g.groups[CHANGE].iter().position(|c| c.over_version).filter(|_| !g.readonly) else { return first };
+    if first.shown[CHANGE] > at {
+        return first;
+    }
+    let last = place_with(g, width, version, (u8::MAX, 0, 0));
+    if last.shown[CHANGE] > at { last } else { first }
+}
+
+/// [`place`] with the version tried at `version_rank`: a priority, then
+/// whether it comes after the columns of that priority.
+fn place_with(g: &KeyGrid, width: usize, version: &Line, version_rank: (u8, u8, usize)) -> Placed {
     let mut p = Placed { shown: g.base(), version: false, refused: Vec::new() };
     let mut closed = [false; 4];
     let mut version_tried = false;
@@ -1328,7 +1360,7 @@ fn place(g: &KeyGrid, width: usize, version: &Line) -> Placed {
             // Help shows its first column only, but for one that must show.
             .filter(|&i| i != HELP || g.groups[i][p.shown[i]].priority == ALWAYS)
             .map(|i| ((g.groups[i][p.shown[i]].priority, 0, i), Some(i)))
-            .chain((!version_tried).then_some(((ALWAYS, 1, 0), None)))
+            .chain((!version_tried).then_some((version_rank, None)))
             .min_by_key(|(rank, _)| *rank);
         let Some((_, pick)) = next else { break };
         let used = g.width(&p.shown) + if p.version { version_room(version) } else { 0 };

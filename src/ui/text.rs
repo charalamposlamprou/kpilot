@@ -12,7 +12,7 @@ use crate::app::{HelmDoc, TextKind, TextView};
 use crate::render::describe::Tone;
 
 pub fn draw(buf: &mut Buffer, area: Rect, view: &mut TextView) {
-    let mut title = if view.what == TextKind::Describe {
+    let mut title = if matches!(view.what, TextKind::Describe { .. }) {
         let t = &view.target;
         let name = t.namespace.as_ref().map_or_else(|| t.name.clone(), |ns| format!("{ns}/{}", t.name));
         vec![

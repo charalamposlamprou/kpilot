@@ -52,11 +52,11 @@ impl KindKeys {
         Self {
             pods: k.is("", "pods"),
             forward: k.is("", "pods") || k.is("", "services"),
-            scale: k.group == "apps" && k.plural != "daemonsets",
+            scale: ["deployments", "statefulsets", "replicasets"].iter().any(|p| k.is("apps", p)),
             drain: k.is("", "nodes"),
             trigger: k.is("batch", "cronjobs"),
             rollback: k.is("apps", "deployments"),
-            restart: k.group == "apps" && k.plural != "replicasets",
+            restart: ["deployments", "statefulsets", "daemonsets"].iter().any(|p| k.is("apps", p)),
             events: k.is("", "events"),
             kill: k.is("", "pods"),
             owner: !(k.is("", "namespaces") || k.is("", "nodes") || k.is("", "events")),
@@ -279,7 +279,7 @@ fn view_section(app: &App) -> Section {
         },
         Some(View::Text(t)) => {
             keys.extend([("/", "search (a regex)"), ("n N", "next, previous match"), ("w", "wrap lines")]);
-            if t.what == TextKind::Describe {
+            if matches!(t.what, TextKind::Describe { .. }) {
                 let kind = KindKeys::of(&t.target.kind);
                 if kind.pods {
                     keys.push(("l", "logs"));
@@ -292,8 +292,8 @@ fn view_section(app: &App) -> Section {
                     keys.push(("s", "shell in the pod"));
                 }
             }
-            if t.target.kind.is("", "secrets") && matches!(t.what, TextKind::Yaml { .. }) {
-                keys.push(("x", "reveal or mask the Secret's values"));
+            if t.target.kind.is("", "secrets") && matches!(t.what, TextKind::Yaml { .. } | TextKind::Describe { .. }) {
+                keys.push(("x", "reveal (asks first) or mask the Secret's values"));
             }
             if let Some(h) = &t.helm {
                 keys.extend([
@@ -317,7 +317,7 @@ fn view_section(app: &App) -> Section {
             }
             keys.push(("F", "fullscreen: the view alone (esc or F again restores)"));
             match t.what {
-                TextKind::Describe => "Describe".to_owned(),
+                TextKind::Describe { .. } => "Describe".to_owned(),
                 TextKind::Yaml { .. } => "YAML".to_owned(),
                 TextKind::Config => "Config".to_owned(),
                 TextKind::WhatsNew => "What's new".to_owned(),

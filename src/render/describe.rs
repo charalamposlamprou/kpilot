@@ -83,6 +83,8 @@ pub struct Document {
     pub status: Row,
     /// A pod's containers (not the init ones), for a shell.
     pub containers: Vec<String>,
+    /// A Secret's values are in it, decoded.
+    pub revealed: bool,
     left: Vec<Section>,
     right: Vec<Section>,
 }
@@ -120,8 +122,9 @@ fn pairs(map: Option<&std::collections::BTreeMap<String, String>>) -> Vec<String
         .collect()
 }
 
-/// `obj` and its events, as of `now` (Unix seconds).
-pub fn document(obj: &DynamicObject, events: &[Event], now: i64) -> Document {
+/// `obj` and its events, as of `now` (Unix seconds). With `reveal` a Secret's
+/// values are decoded; otherwise only their sizes are in the document.
+pub fn document(obj: &DynamicObject, events: &[Event], now: i64, reveal: bool) -> Document {
     let mut doc = Document::default();
     let meta = &obj.metadata;
     let kind = obj.types.as_ref().map(|t| t.kind.as_str()).unwrap_or("");
@@ -158,7 +161,7 @@ pub fn document(obj: &DynamicObject, events: &[Event], now: i64) -> Document {
         "Pod" => pod(&mut doc, obj, now),
         "Deployment" => deployment(&mut doc, obj),
         "Node" => node(&mut doc, obj),
-        "Secret" => secret(&mut doc, obj),
+        "Secret" => secret(&mut doc, obj, reveal),
         _ => None,
     };
     if known.is_none() {
@@ -442,13 +445,32 @@ fn node(doc: &mut Document, obj: &DynamicObject) -> Option<()> {
     Some(())
 }
 
-fn secret(doc: &mut Document, obj: &DynamicObject) -> Option<()> {
+fn secret(doc: &mut Document, obj: &DynamicObject, reveal: bool) -> Option<()> {
     let s = typed::<Secret>(obj).unwrap_or_default();
     doc.overview([field("Type", s.type_.as_deref().unwrap_or("Opaque"))]);
-    // Sizes only, as kubectl does.
-    let data = s.data.iter().flatten().map(|(k, v)| field(k, format!("{} bytes", v.0.len()))).collect();
+    doc.revealed = reveal;
+    // Sizes only unless asked, as kubectl does.
+    let data = s.data.iter().flatten().map(|(k, v)| match reveal {
+        true => Item::Field(k.clone(), decoded(&v.0)),
+        false => field(k, format!("{} bytes", v.0.len())),
+    });
+    let data = data.collect();
     push(&mut doc.right, "DATA", data);
     Some(())
+}
+
+/// A Secret's value, a row per line; a note if there is no text to show.
+fn decoded(bytes: &[u8]) -> Vec<Row> {
+    let note = |text: String| vec![vec![run(text, Tone::Dim)]];
+    match std::str::from_utf8(bytes) {
+        Ok("") => note("(empty)".into()),
+        // Control characters would be lost on screen: a tab is spaces, the
+        // others a mark.
+        Ok(text) => {
+            text.lines().map(|l| plain(l.replace('\t', "    ").replace(char::is_control, "\u{fffd}"))).collect()
+        }
+        Err(_) => note(format!("{} bytes, not text", bytes.len())),
+    }
 }
 
 fn generic(doc: &mut Document, obj: &DynamicObject) {
@@ -725,7 +747,7 @@ mod tests {
     }
 
     fn render(o: &DynamicObject, events: &[Event]) -> String {
-        lines(&document(o, events, NOW), 90, true).join("\n")
+        lines(&document(o, events, NOW, false), 90, true).join("\n")
     }
 
     fn crashing() -> DynamicObject {
@@ -797,7 +819,7 @@ mod tests {
 
     #[test]
     fn a_pods_status_and_restarts_go_top_right_and_tones_follow_the_states() {
-        let doc = document(&crashing(), &[], NOW);
+        let doc = document(&crashing(), &[], NOW, false);
         assert_eq!(text(&doc.status), "✗ CrashLoopBackOff · ↻ 14");
         assert_eq!(doc.status[0].tone, Tone::Error);
         assert_eq!(doc.containers, ["app", "envoy"]);
@@ -811,7 +833,7 @@ mod tests {
 
     #[test]
     fn wide_enough_the_containers_sit_beside_the_overview() {
-        let doc = document(&crashing(), &[], NOW);
+        let doc = document(&crashing(), &[], NOW, false);
         let wide = lines(&doc, TWO_COLUMNS, true);
         assert!(wide[0].contains("OVERVIEW") && wide[0].contains("CONTAINERS"), "{}", wide[0]);
         let narrow = lines(&doc, TWO_COLUMNS - 1, true);
@@ -821,7 +843,7 @@ mod tests {
     #[test]
     fn no_row_is_wider_than_asked_and_wrapping_loses_nothing() {
         let long = "one two three ".repeat(20) + &"x".repeat(150) + " end 日本語日本語日本語";
-        let doc = document(&crashing(), &[event("Normal", "Pulled", &long, "2026-01-01T00:30:00Z")], NOW);
+        let doc = document(&crashing(), &[event("Normal", "Pulled", &long, "2026-01-01T00:30:00Z")], NOW, false);
         for width in [1, 2, 5, 12, 30, 60, 99, 100, 101, 137, 220] {
             for wrap in [true, false] {
                 for l in lines(&doc, width, wrap) {
@@ -873,6 +895,32 @@ mod tests {
         {
             assert!(d.contains(want), "missing {want:?} in\n{d}");
         }
+    }
+
+    #[test]
+    fn a_revealed_secret_shows_its_values() {
+        // "a\n\tb\n", `ff fe fd`, "" and "hunter2".
+        let o = obj(json!({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "db"}, "type": "Opaque",
+            "data": {"cert": "YQoJYgo=", "key": "//79", "none": "", "password": "aHVudGVyMg=="}}));
+        let doc = document(&o, &[], NOW, true);
+        assert!(doc.revealed);
+        let shown = lines(&doc, 90, true);
+        let at = shown.iter().position(|l| l.contains("cert")).expect("the values");
+        let words: Vec<Vec<&str>> = shown[at..at + 5].iter().map(|l| l.split_whitespace().collect()).collect();
+        assert_eq!(
+            words,
+            [
+                vec!["cert", "a"],
+                vec!["b"],
+                vec!["key", "3", "bytes,", "not", "text"],
+                vec!["none", "(empty)"],
+                vec!["password", "hunter2"]
+            ]
+        );
+        let (a, b) = (shown[at].find('a').unwrap(), shown[at + 1].find('b').unwrap());
+        assert_eq!(b, a + 4, "under each other, a tab as spaces: {shown:#?}");
+        // Only a Secret has anything to reveal.
+        assert!(!document(&crashing(), &[], NOW, true).revealed);
     }
 
     #[test]

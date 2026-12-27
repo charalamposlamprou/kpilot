@@ -1479,7 +1479,7 @@ impl Executor {
                     old.abort();
                 }
             }
-            Effect::Fetch { view, target, what: TextKind::Describe } => {
+            Effect::Fetch { view, target, what: TextKind::Describe { reveal } } => {
                 tokio::spawn(async move {
                     let result = tokio::time::timeout(REQUEST_TIMEOUT, async {
                         let obj = cluster
@@ -1491,7 +1491,7 @@ impl Executor {
                             tracing::warn!("events for {}: {e}", target.label());
                             Vec::new()
                         });
-                        Ok(Box::new(render::describe::document(&obj, &events, age::now())))
+                        Ok(Box::new(render::describe::document(&obj, &events, age::now(), reveal)))
                     })
                     .await
                     .unwrap_or_else(|_| Err("timed out".into()));
@@ -1512,7 +1512,7 @@ impl Executor {
                             TextKind::Drift => Err("a drift view is fetched with its app".into()),
                             TextKind::Helm(_) => Err("a Helm document is read with FetchRelease".into()),
                             TextKind::Yaml { reveal } => render::yaml::render(&obj, reveal),
-                            TextKind::Describe => Err("a describe is fetched as a document".into()),
+                            TextKind::Describe { .. } => Err("a describe is fetched as a document".into()),
                         }
                     })
                     .await

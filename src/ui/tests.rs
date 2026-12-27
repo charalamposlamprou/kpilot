@@ -4399,7 +4399,7 @@ fn describe_app() -> App {
         "firstTimestamp": "2026-01-01T00:00:00Z", "lastTimestamp": "2026-01-02T00:58:00Z"
     }))
     .unwrap();
-    let doc = crate::render::describe::document(&pod, &[event], app.now);
+    let doc = crate::render::describe::document(&pod, &[event], app.now, false);
     app.update(AppEvent::Described { view, result: Ok(Box::new(doc)) });
     app
 }
@@ -6822,4 +6822,105 @@ fn error_lines_get_the_error_background() {
         assert_eq!(buf[(90, y)].bg, Color::Indexed(52));
         assert_ne!(buf[(90, y + 1)].bg, Color::Indexed(52));
     });
+}
+
+/// The grid's two rows for `app` at `width`, and the keys on them. With
+/// `more`, as when the table has columns out of sight.
+fn grid_and_keys(app: &mut App, width: usize, more: bool) -> (String, Vec<String>) {
+    if let Some(View::Table(t)) = app.views.last_mut() {
+        t.hidden_cols = (false, more);
+    }
+    let g = key_grid(app);
+    let version = version_line(app);
+    let placed = place(&g, width, &version);
+    let shown = (0..4).flat_map(|i| g.groups[i].iter().take(placed.shown[i])).flat_map(|c| &c.cells);
+    let keys = shown.map(|h| h.key.clone()).collect();
+    (grid_lines(&g, width, &version).map(|l| l.to_string()).join("\n"), keys)
+}
+
+fn argo_kinds() -> App {
+    with_customs(&[
+        ("argoproj.io", "Rollout", "rollouts"),
+        ("argoproj.io", "Application", "applications"),
+        ("apps", "ControllerRevision", "controllerrevisions"),
+    ])
+}
+
+#[test]
+fn edit_and_delete_show_at_120_columns() {
+    for kind in ["deploy", "sts", "ds", "rollouts", "applications", "no", "cj", "pvc", "po", "secret"] {
+        let mut app = argo_kinds();
+        keys(&mut app, &format!(":{kind}\n"));
+        for more in [false, true] {
+            let (g, shown) = grid_and_keys(&mut app, 120, more);
+            for key in ["e", "^d", "y", "d", "/", "^z"] {
+                assert!(shown.iter().any(|k| k == key), "{kind}, more columns {more}: {key}\n{g}");
+            }
+            assert!(g.lines().all(|l| l.trim_end().width() <= 120), "{g}");
+        }
+        // The version gives way to them alone, and only where they then fit.
+        let (g, version) = (key_grid(&app), version_line(&app));
+        for w in 60..=200 {
+            let (now, plain) = (place(&g, w, &version), place_with(&g, w, &version, (ALWAYS, 1, 0)));
+            let edit = g.groups[CHANGE].iter().position(|c| c.over_version).expect("edit and delete");
+            if now.shown != plain.shown || now.version != plain.version {
+                assert!(now.shown[CHANGE] > edit && plain.shown[CHANGE] <= edit, "{kind} at {w}");
+            }
+        }
+        // Room for both: both.
+        assert!(grid_and_keys(&mut app, 200, true).0.contains("v10.10.10"), "{kind}");
+    }
+}
+
+#[test]
+fn scale_and_restart_are_offered_only_where_they_work() {
+    for (kind, scale, restart) in [
+        ("deploy", true, true),
+        ("sts", true, true),
+        ("ds", false, true),
+        ("rs", true, false),
+        ("controllerrevisions", false, false),
+    ] {
+        let mut app = argo_kinds();
+        keys(&mut app, &format!(":{kind}\n"));
+        let help = help_for(&app);
+        for (key, what, want) in [("s", "scale", scale), ("r", "restart", restart)] {
+            assert_eq!(grid_hint(&app, key).as_deref() == Some(what), want, "{kind}: {what} in the grid");
+            assert_eq!(help.iter().any(|(k, d)| *k == key && d.starts_with(what)), want, "{kind}: {what} in ?");
+        }
+    }
+}
+
+#[test]
+fn hard_refresh_is_in_the_grid_of_applications_and_their_explain() {
+    let mut app = argo_table("applications", &[microservice_a()]);
+    for view in ["the table", "explain"] {
+        assert_eq!(grid_hint(&app, "R").as_deref(), Some("hard refresh"), "{view}");
+        assert!(grid_and_keys(&mut app, 200, false).0.contains(" R  hard refresh"), "{view}");
+        keys(&mut app, "X");
+    }
+    let mut app = argo_kinds();
+    keys(&mut app, ":rollouts\n");
+    assert_eq!(grid_hint(&app, "R"), None);
+}
+
+#[test]
+fn a_secrets_describe_names_x() {
+    for readonly in [false, true] {
+        let mut app = secret_yaml(readonly);
+        for reveal in [false, true] {
+            if let Some(View::Text(t)) = app.views.last_mut() {
+                t.what = TextKind::Describe { reveal };
+            }
+            let (g, _) = grid_and_keys(&mut app, 80, false);
+            assert!(g.contains(if reveal { " x  mask" } else { " x  reveal" }), "{g}");
+            assert!(help_for(&app).iter().any(|(k, _)| *k == "x"));
+        }
+        // Another kind's describe has nothing to reveal.
+        let pods = app.registry.lookup("po").unwrap().clone();
+        if let Some(View::Text(t)) = app.views.last_mut() {
+            t.target.kind = pods;
+        }
+        assert!(grid_hint(&app, "x").is_none() && !help_for(&app).iter().any(|(k, _)| *k == "x"));
+    }
 }

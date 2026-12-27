@@ -103,7 +103,9 @@ fn top_item(app: &App) -> Option<Item<'_>> {
     match app.top()? {
         View::Pulses(_) => Some(Item::Pulses),
         View::Table(t) if t.mode == TableMode::Resource && t.parent.is_none() => Some(Item::of(&t.kind)),
-        View::Text(t) if matches!(t.what, TextKind::Describe | TextKind::Yaml { .. }) => Some(Item::of(&t.target.kind)),
+        View::Text(t) if matches!(t.what, TextKind::Describe { .. } | TextKind::Yaml { .. }) => {
+            Some(Item::of(&t.target.kind))
+        }
         View::Logs(_) => Some(Item::Builtin("pods")),
         _ => None,
     }
