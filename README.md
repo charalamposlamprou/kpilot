@@ -860,10 +860,12 @@ An alias can't replace a built-in name: that alias is ignored, with a warning
 at startup. One hidden by a custom resource found later is ignored too, but
 silently.
 
-The namespaces beside the breadcrumb, and the one you were last in, are remembered
+The namespaces on the keys `1`-`9`, and the one you were last in, are remembered
 per context in `$XDG_STATE_HOME/kpilot/state.toml` (`~/.local/state/…`). The
 remembered namespace is used when neither `-n` nor the config names one. With
-neither `HOME` nor `XDG_STATE_HOME` set, nothing is remembered. Two copies of
+neither `HOME` nor `XDG_STATE_HOME` set, nothing is remembered. With all nine keys
+taken, a new namespace gets the key of the one used longest ago; the others keep theirs.
+Two copies of
 kpilot share the file: each save changes only its context's entry, under
 `state.toml.lock` (a lock older than a few seconds, or dated in the future, is
 taken over); a save that finds it held is skipped, with a log line. A file that

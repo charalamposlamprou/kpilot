@@ -651,6 +651,7 @@ pub enum Effect {
     SaveNamespaces {
         context: String,
         favorites: Vec<String>,
+        recent: Vec<String>,
         /// The last namespace used; all namespaces is never saved.
         namespace: String,
     },
@@ -1070,6 +1071,8 @@ pub struct App {
     pub page: usize,
     /// Namespaces for 1-9, in the order they were first used.
     pub favorites: Vec<String>,
+    /// The favorites used, the last one first.
+    recent_ns: Vec<String>,
     /// When the sidebar shows, from the config.
     pub sidebar: SidebarMode,
     /// For `:` completion.
@@ -1161,6 +1164,7 @@ impl App {
             clock: None,
             page: 20,
             favorites: Vec::new(),
+            recent_ns: Vec::new(),
             namespace_cache: NamespaceCache::default(),
             start_view: StartView::default(),
             pending_start: None,
@@ -1202,6 +1206,7 @@ impl App {
         if !remembered.favorites.is_empty() {
             app.favorites = remembered.favorites;
             app.favorites.truncate(MAX_FAVORITES);
+            app.recent_ns = remembered.recent;
             app.remember_namespace(&namespace);
             app.saved = (app.favorites.clone(), namespace);
         }
@@ -1244,6 +1249,10 @@ impl App {
     fn save_namespaces(&mut self) -> Option<Effect> {
         if let Some(ns) = &self.namespace {
             self.last_namespace.clone_from(ns);
+            if self.recent_ns.first() != Some(ns) {
+                self.recent_ns.retain(|r| r != ns && self.favorites.contains(r));
+                self.recent_ns.insert(0, ns.clone());
+            }
         }
         if self.server_version == ServerVersion::NoContext
             || (self.favorites == self.saved.0 && self.last_namespace == self.saved.1)
@@ -1254,6 +1263,7 @@ impl App {
         Some(Effect::SaveNamespaces {
             context: self.info.context.clone(),
             favorites: self.saved.0.clone(),
+            recent: self.recent_ns.clone(),
             namespace: self.saved.1.clone(),
         })
     }
@@ -1295,13 +1305,32 @@ impl App {
         app
     }
 
+    /// Gives `ns` a key: a free one, else that of the namespace used longest
+    /// ago, so the other keys keep theirs.
     fn remember_namespace(&mut self, ns: &str) {
-        if !self.favorites.iter().any(|f| f == ns) {
-            self.favorites.push(ns.to_owned());
-            if self.favorites.len() > MAX_FAVORITES {
-                self.favorites.remove(0);
-            }
+        if self.favorites.iter().any(|f| f == ns) {
+            return;
         }
+        if self.favorites.len() < MAX_FAVORITES {
+            self.favorites.push(ns.to_owned());
+            return;
+        }
+        // Of those never used, the first.
+        let oldest = (0..self.favorites.len()).rev().max_by_key(|&i| self.ns_age(&self.favorites[i]));
+        if let Some(i) = oldest {
+            self.favorites[i] = ns.to_owned();
+        }
+    }
+
+    /// How many favorites were used since `ns` was.
+    fn ns_age(&self, ns: &str) -> usize {
+        self.recent_ns.iter().position(|r| r == ns).unwrap_or(usize::MAX)
+    }
+
+    /// How many of the cluster's namespaces have no key, once they are known.
+    pub fn namespaces_without_key(&self) -> usize {
+        let listed = self.namespace_cache.listed.iter().flatten();
+        listed.filter(|n| !self.favorites.contains(n)).count()
     }
 
     /// The effects to run once, before the first event: pods in the start
@@ -3609,6 +3638,7 @@ impl App {
     /// they can't be listed, the favourites and the current one) and contexts.
     fn prompt_args(&self) -> Args {
         let mut favorites: Vec<String> = self.favorites.iter().rev().cloned().collect();
+        favorites.sort_by_key(|f| self.ns_age(f));
         // A favourite since deleted is not offered, once the list is known.
         if let Some(listed) = &self.namespace_cache.listed {
             favorites.retain(|f| listed.contains(f));

@@ -6660,6 +6660,55 @@ fn sidebar_keeps_the_custom_kinds_opened_last_when_they_do_not_fit() {
     assert!(!panel.iter().any(|l| l.contains("Custom") || l.contains("more")), "{panel:?}");
 }
 
+/// The Namespaces panel's rows at height `h`, with nine keys taken and the
+/// cluster's namespaces listed: those, and `others` more.
+fn namespaces_panel(h: u16, current: &str, others: usize) -> (Vec<String>, Vec<String>) {
+    let mut app = sidebar_app();
+    app.favorites = (1..=9).map(|i| format!("team-{i}")).collect();
+    app.namespace = Some(current.into());
+    if others > 0 {
+        let names = app.favorites.iter().cloned().chain((0..others).map(|i| format!("other-{i}"))).collect();
+        let context = app.info.context.clone();
+        app.update(AppEvent::Namespaces { context, result: Ok(names) });
+    }
+    let buf = buffer_at(&mut app, theme::Palette::dark(), 160, h);
+    let left: Vec<String> = (0..h).map(|y| buf_line(&buf, y).chars().take(30).collect()).collect();
+    let inside = |title: &str| -> Vec<String> {
+        let from = left.iter().position(|l| l.contains(title)).unwrap_or(left.len());
+        let rows = left.iter().skip(from + 1).take_while(|l| !l.starts_with('╰'));
+        rows.map(|l| l.trim_matches('│').trim().to_owned()).collect()
+    };
+    (inside("╭ Namespaces"), inside("╭ Resources"))
+}
+
+#[test]
+fn sidebar_says_how_many_namespaces_have_no_key() {
+    let (ns, _) = namespaces_panel(47, "team-1", 34);
+    assert_eq!((ns.len(), ns[9].as_str(), ns[10].as_str()), (11, "9   team-9", "+34 more  :ns"));
+    // All of them have one, or they can't be listed: nothing to say.
+    let (ns, _) = namespaces_panel(47, "team-1", 0);
+    assert_eq!((ns.len(), ns[9].as_str()), (10, "9   team-9"));
+}
+
+#[test]
+fn sidebar_shrinks_the_namespaces_before_the_resources() {
+    let (ns, resources) = namespaces_panel(30, "team-1", 34);
+    assert!(resources.iter().any(|r| r == "Events"), "{resources:?}");
+    assert_eq!(resources.len(), 12);
+    // Those cut are counted with those that have no key.
+    assert_eq!(ns[..2], ["0   all", "1 ● team-1"]);
+    let shown = ns.len() - 2;
+    assert_eq!(*ns.last().unwrap(), format!("+{} more  :ns", 34 + 9 - shown));
+}
+
+#[test]
+fn sidebar_keeps_the_current_namespace_when_it_cuts_the_list() {
+    let (ns, _) = namespaces_panel(30, "team-8", 0);
+    assert_eq!(ns[ns.len() - 2], "8 ● team-8", "{ns:?}");
+    let shown = ns.len() - 2;
+    assert_eq!(*ns.last().unwrap(), format!("+{} more  :ns", 9 - shown));
+}
+
 #[test]
 fn sidebar_tells_a_custom_kind_from_a_builtin_of_the_same_name() {
     let mut app = with_customs(&[("serving.knative.dev", "Service", "services")]);

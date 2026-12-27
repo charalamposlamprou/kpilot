@@ -19,8 +19,9 @@ use crate::model::row::Health;
 
 /// The sidebar's width when it shows.
 const WIDTH: u16 = 30;
-/// The least the Resources panel keeps (two rows of border and two of list).
-const RESOURCES_MIN: u16 = 4;
+/// What the Resources panel keeps before the namespaces get any: its fixed
+/// rows and the border.
+const RESOURCES_MIN: u16 = RESOURCES.len() as u16 + 2;
 /// The Context panel: three rows and the border.
 const CONTEXT_ROWS: u16 = 5;
 
@@ -127,7 +128,7 @@ fn custom_kinds(app: &App, room: usize) -> (Vec<&ResourceKind>, usize) {
 
 pub fn draw(buf: &mut Buffer, area: Rect, app: &App) {
     let spare = area.height.saturating_sub(CONTEXT_ROWS + RESOURCES_MIN);
-    let want = app.favorites.len() as u16 + 3;
+    let want = app.favorites.len() as u16 + 3 + u16::from(app.namespaces_without_key() > 0);
     let ns_h = if spare >= 3 { want.min(spare) } else { 0 };
     let [context, resources, namespaces] =
         Layout::vertical([Constraint::Length(CONTEXT_ROWS), Constraint::Min(0), Constraint::Length(ns_h)]).areas(area);
@@ -244,13 +245,30 @@ fn draw_item(buf: &mut Buffer, row: Rect, label: &str, count: &str, selected: bo
 fn draw_namespaces(buf: &mut Buffer, area: Rect, app: &App) {
     let inner = panel(buf, area, " Namespaces  0-9 ");
     let room = (inner.width as usize).saturating_sub(7);
-    let rows = std::iter::once(("0".to_owned(), "all", app.namespace.is_none())).chain(
-        app.favorites
-            .iter()
-            .enumerate()
-            .map(|(i, ns)| ((i + 1).to_string(), ns.as_str(), app.namespace.as_deref() == Some(ns.as_str()))),
-    );
-    for (i, (key, name, current)) in rows.enumerate().take(inner.height as usize) {
+    let mut rows: Vec<(String, &str, bool)> = std::iter::once(("0".to_owned(), "all", app.namespace.is_none()))
+        .chain(
+            app.favorites
+                .iter()
+                .enumerate()
+                .map(|(i, ns)| ((i + 1).to_string(), ns.as_str(), app.namespace.as_deref() == Some(ns.as_str()))),
+        )
+        .collect();
+    // The last row says how many aren't shown; the current one always is.
+    let height = inner.height as usize;
+    let mut left_out = app.namespaces_without_key();
+    let fits = if left_out > 0 || rows.len() > height { height.saturating_sub(1).max(1) } else { height };
+    if rows.len() > fits {
+        left_out += rows.len() - fits;
+        if let Some(at) = rows.iter().position(|(.., current)| *current).filter(|at| *at >= fits) {
+            rows.swap(fits - 1, at);
+        }
+        rows.truncate(fits);
+    }
+    if left_out > 0 && rows.len() < height {
+        let row = Rect { y: inner.y + rows.len() as u16, height: 1, ..inner };
+        Line::styled(fit(&format!("  +{left_out} more  :ns"), inner.width as usize), theme::label()).render(row, buf);
+    }
+    for (i, (key, name, current)) in rows.into_iter().enumerate() {
         let row = Rect { y: inner.y + i as u16, height: 1, ..inner };
         let mark = if current { Span::styled("●", theme::ok()) } else { Span::raw(" ") };
         Line::from(vec![

@@ -1740,8 +1740,8 @@ impl Executor {
                 self.end_browse(name, ended);
             }
             Effect::PvcShell { .. } => unreachable!("run by the event loop"),
-            Effect::SaveNamespaces { context, favorites, namespace } => {
-                self.saver.save(context, Remembered { favorites, namespace: Some(namespace) });
+            Effect::SaveNamespaces { context, favorites, namespace, recent } => {
+                self.saver.save(context, Remembered { favorites, namespace: Some(namespace), recent });
             }
             Effect::SetSkin(skin) => ui::theme::set(self.palette(skin)),
             // The same client, between frames: nothing is reconnected.
@@ -4142,6 +4142,7 @@ mod tests {
         Effect::SaveNamespaces {
             context: context.into(),
             favorites: favorites.iter().map(|s| s.to_string()).collect(),
+            recent: Vec::new(),
             namespace: namespace.into(),
         }
     }
@@ -4162,7 +4163,11 @@ mod tests {
         assert_eq!(state.contexts.len(), 2);
         assert_eq!(
             state.contexts["kind-dev"],
-            Remembered { favorites: vec!["shop".into(), "infra".into()], namespace: Some("infra".into()) }
+            Remembered {
+                favorites: vec!["shop".into(), "infra".into()],
+                namespace: Some("infra".into()),
+                ..Default::default()
+            }
         );
         assert_eq!(exec.saver.remembered("prod").namespace.as_deref(), Some("payments"));
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -4210,7 +4215,8 @@ mod tests {
         // We loaded an empty file; another kpilot then saved its context.
         let (mut exec, _rx) = executor(Arc::new(FakeCluster::new()));
         exec.saver = test_saver(Some(path.clone()), State::default());
-        let theirs = Remembered { favorites: vec!["payments".into()], namespace: Some("payments".into()) };
+        let theirs =
+            Remembered { favorites: vec!["payments".into()], namespace: Some("payments".into()), ..Default::default() };
         crate::state::save_state(&path, "prod", &theirs).unwrap();
         exec.run(save("kind-dev", &["shop"], "shop"));
         exec.saver.flush().await;
@@ -4258,7 +4264,8 @@ mod tests {
         exec.saver = test_saver(Some(path.clone()), State::default());
         exec.saver.memory.record_version = Some("0.40.0".into());
         // Another copy saved its context meanwhile.
-        let theirs = Remembered { favorites: vec!["payments".into()], namespace: Some("payments".into()) };
+        let theirs =
+            Remembered { favorites: vec!["payments".into()], namespace: Some("payments".into()), ..Default::default() };
         crate::state::save_state(&path, "prod", &theirs).unwrap();
         exec.run(save("kind-dev", &["shop"], "shop"));
         exec.saver.record_version();
@@ -4311,7 +4318,10 @@ mod tests {
             })
         });
         let mut state = State::default();
-        state.contexts.insert("prod".into(), Remembered { favorites: vec!["payments".into()], namespace: None });
+        state.contexts.insert(
+            "prod".into(),
+            Remembered { favorites: vec!["payments".into()], namespace: None, ..Default::default() },
+        );
         exec.saver = Saver::new(Memory { path: Some(temp_state("switch")), state, update: None, record_version: None });
         exec.run(Effect::SwitchContext("prod".into()));
         match rx.recv().await {
