@@ -195,7 +195,7 @@ impl App {
         match self.evidence_target(evidence) {
             // An app (the one that manages the object, a child app): its resources, as enter on its row.
             Some(target) if target.kind.is("argoproj.io", "applications") => self.open_app_resources(target),
-            Some(target) => self.push_text(target, TextKind::Describe),
+            Some(target) => self.push_text(target, TextKind::Describe { reveal: false }),
             None => {
                 self.flash_info("nothing to describe for this finding");
                 Vec::new()

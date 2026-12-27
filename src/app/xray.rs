@@ -171,7 +171,7 @@ impl App {
                 Vec::new()
             }
             Action::Explain => self.push_explain(target),
-            Action::Describe => self.push_text(target, TextKind::Describe),
+            Action::Describe => self.push_text(target, TextKind::Describe { reveal: false }),
             _ => self.push_text(target, TextKind::Yaml { reveal: false }),
         }
     }

@@ -1811,6 +1811,12 @@ impl App {
             }
             AppEvent::Described { view, result } => {
                 if let Some(View::Text(t)) = self.views.iter_mut().find(|v| v.id() == view) {
+                    // An answer from before `x` was pressed again: a masked
+                    // Secret mustn't get its values back.
+                    let reveal = t.what == TextKind::Describe { reveal: true };
+                    if result.as_ref().is_ok_and(|doc| doc.revealed != reveal) {
+                        return Vec::new();
+                    }
                     t.loading = false;
                     match result {
                         Ok(doc) => t.set_document(*doc),
@@ -2482,7 +2488,7 @@ impl App {
             Action::Namespace(n) => return self.switch_namespace(n),
             Action::Enter => return self.enter(),
             Action::Yaml => return self.open_text(TextKind::Yaml { reveal: false }),
-            Action::Describe => return self.open_text(TextKind::Describe),
+            Action::Describe => return self.open_text(TextKind::Describe { reveal: false }),
             Action::Logs => return self.logs_for_selection(false),
             Action::PreviousLogs => return self.logs_for_selection(true),
             Action::Explain => return self.open_explain(),
@@ -3063,7 +3069,9 @@ impl App {
         let Some(View::Text(t)) = self.views.last_mut() else { return Vec::new() };
         let page = t.height.max(1) as isize;
         match action {
-            Action::Logs | Action::ShellOrScale | Action::Yaml | Action::Explain if t.what == TextKind::Describe => {
+            Action::Logs | Action::ShellOrScale | Action::Yaml | Action::Explain
+                if matches!(t.what, TextKind::Describe { .. }) =>
+            {
                 return self.described_key(action);
             }
             Action::Back => {
@@ -3105,7 +3113,7 @@ impl App {
             Action::Reveal => {
                 let is_secret = t.target.kind.is("", "secrets");
                 match t.what {
-                    TextKind::Yaml { reveal: false } if is_secret => {
+                    TextKind::Yaml { reveal: false } | TextKind::Describe { reveal: false } if is_secret => {
                         let (id, label) = (t.id, t.target.label());
                         self.overlay = Some(Overlay::Confirm(Confirm {
                             title: "Reveal secret".into(),
@@ -3124,7 +3132,11 @@ impl App {
                         t.what = TextKind::Yaml { reveal: false };
                         return vec![self.refetch()];
                     }
-                    _ => self.flash_warn("x works in a Secret's YAML only (reveal its values)"),
+                    TextKind::Describe { reveal: true } => {
+                        t.what = TextKind::Describe { reveal: false };
+                        return vec![self.refetch()];
+                    }
+                    _ => self.flash_warn("x works in a Secret's YAML or describe only (reveal its values)"),
                 }
             }
             _ => {}
@@ -3421,7 +3433,10 @@ impl App {
                 if let Some(View::Text(t)) = self.views.last_mut()
                     && t.id == view
                 {
-                    t.what = TextKind::Yaml { reveal: true };
+                    t.what = match t.what {
+                        TextKind::Describe { .. } => TextKind::Describe { reveal: true },
+                        _ => TextKind::Yaml { reveal: true },
+                    };
                     return vec![self.refetch()];
                 }
                 Vec::new()
@@ -4678,7 +4693,7 @@ impl App {
             top: 0,
             height: 20,
             // Its columns are narrow, so nothing is cut off unless `w` asks.
-            wrap: what == TextKind::Describe,
+            wrap: matches!(what, TextKind::Describe { .. }),
             search: None,
             reveal_match: false,
             described: None,

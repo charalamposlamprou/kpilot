@@ -372,7 +372,7 @@ fn yaml_and_describe_fetch_the_selected_object() {
     assert_eq!(t.title(), "yaml default/web-1");
     app.update(key(KeyCode::Esc));
     let effects = type_str(&mut app, "d");
-    assert!(matches!(effects[0], Effect::Fetch { what: TextKind::Describe, .. }));
+    assert!(matches!(effects[0], Effect::Fetch { what: TextKind::Describe { reveal: false }, .. }));
 }
 
 #[test]
@@ -399,12 +399,56 @@ fn revealing_a_secret_needs_confirmation_starting_on_cancel() {
 }
 
 #[test]
+fn a_secret_is_revealed_and_masked_in_its_describe() {
+    use crate::render::describe::document;
+    let secret: kube::core::DynamicObject = serde_json::from_value(serde_json::json!({
+        "apiVersion": "v1", "kind": "Secret", "metadata": {"name": "db", "namespace": "default"},
+        "data": {"password": "aHVudGVyMg=="}}))
+    .unwrap();
+    let described =
+        |view, reveal| AppEvent::Described { view, result: Ok(Box::new(document(&secret, &[], 0, reveal))) };
+    let text = |app: &App| match top(app) {
+        View::Text(t) => t.described.as_ref().map(|d| format!("{:?}", d.doc)).unwrap_or_default(),
+        _ => panic!("a describe"),
+    };
+    // Read-only too: nothing in the cluster changes.
+    for readonly in [false, true] {
+        let mut app = App::new(FakeCluster::info(), "default".into(), readonly);
+        app.start();
+        type_str(&mut app, ":secret\n");
+        set_rows(&mut app, vec![row_with("db", "default", |_| {})]);
+        type_str(&mut app, "d");
+        let view = app.top().unwrap().id();
+        app.update(described(view, false));
+        assert!(type_str(&mut app, "x").is_empty());
+        let Some(Overlay::Confirm(c)) = &app.overlay else { panic!("asks first") };
+        assert!(!c.focus_yes);
+        app.update(key(KeyCode::Tab));
+        let effects = app.update(key(KeyCode::Enter));
+        assert!(matches!(effects[0], Effect::Fetch { what: TextKind::Describe { reveal: true }, .. }), "{effects:?}");
+        app.update(described(view, true));
+        assert!(text(&app).contains("hunter2"));
+        // `x` again masks without asking; an answer still on its way with
+        // the values doesn't bring them back.
+        let effects = type_str(&mut app, "x");
+        assert!(matches!(effects[0], Effect::Fetch { what: TextKind::Describe { reveal: false }, .. }), "{effects:?}");
+        assert!(app.overlay.is_none());
+        app.update(described(view, false));
+        app.update(described(view, true));
+        assert!(!text(&app).contains("hunter2") && text(&app).contains("7 bytes"));
+    }
+}
+
+#[test]
 fn reveal_only_applies_to_secrets() {
     let mut app = app();
     set_rows(&mut app, vec![row_with("web-1", "default", |_| {})]);
-    type_str(&mut app, "y");
-    assert!(type_str(&mut app, "x").is_empty());
-    assert!(app.overlay.is_none());
+    for view in ["y", "d"] {
+        type_str(&mut app, view);
+        assert!(type_str(&mut app, "x").is_empty());
+        assert!(app.overlay.is_none());
+        app.update(key(KeyCode::Esc));
+    }
 }
 
 #[test]
@@ -1263,7 +1307,7 @@ fn explained_findings_show_and_enter_describes_the_evidence() {
     let effects = app.update(key(KeyCode::Enter));
     let Effect::Fetch { target, what, .. } = &effects[0] else { panic!("{effects:?}") };
     assert_eq!((target.kind.plural.as_str(), target.name.as_str()), ("pods", "web-1"));
-    assert_eq!(*what, TextKind::Describe);
+    assert_eq!(*what, TextKind::Describe { reveal: false });
     assert!(matches!(top(&app), View::Text(_)));
     app.update(key(KeyCode::Esc));
     assert_eq!(app.top().unwrap().id(), view, "esc goes back to the report");
@@ -5020,7 +5064,7 @@ fn enter_on_a_finding_still_describes_and_the_title_counts_findings_not_evidence
     assert_eq!(explain_view(&app).title(), "explain pod/web-1 · 2 findings");
     let effects = app.update(key(KeyCode::Enter));
     let Effect::Fetch { what, .. } = &effects[0] else { panic!("{effects:?}") };
-    assert_eq!(*what, TextKind::Describe);
+    assert_eq!(*what, TextKind::Describe { reveal: false });
     let (app, _) = explaining(vec![grouped(Group::Healthy, Severity::Info, "No problems found", Evidence::None)]);
     assert_eq!(explain_view(&app).title(), "explain pod/web-1 · no findings");
     let (app, _) = explaining(vec![finding(Severity::Warn, "not ready", Evidence::None)]);
@@ -6075,7 +6119,9 @@ fn keys_on_a_managed_resource_act_on_the_real_object() {
     deployment(target);
     app.update(key(KeyCode::Esc));
     let effects = type_str(&mut app, "d");
-    let Effect::Fetch { target, what: TextKind::Describe, .. } = &effects[0] else { panic!("{effects:?}") };
+    let Effect::Fetch { target, what: TextKind::Describe { reveal: false }, .. } = &effects[0] else {
+        panic!("{effects:?}")
+    };
     deployment(target);
     app.update(key(KeyCode::Esc));
     // X: its explain.
@@ -8717,7 +8763,7 @@ mod xray_view {
         app.update(key(KeyCode::Esc));
         let effects = type_str(&mut app, "d");
         assert!(
-            matches!(&effects[..], [Effect::Fetch { what: TextKind::Describe, target, .. }] if target.name == "web-aaa111")
+            matches!(&effects[..], [Effect::Fetch { what: TextKind::Describe { reveal: false }, target, .. }] if target.name == "web-aaa111")
         );
         app.update(key(KeyCode::Esc));
         let effects = type_str(&mut app, "y");

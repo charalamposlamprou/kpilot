@@ -171,7 +171,10 @@ pub enum TextKind {
     Yaml {
         reveal: bool,
     },
-    Describe,
+    /// `reveal`: a Secret's values decoded, not their sizes.
+    Describe {
+        reveal: bool,
+    },
     /// `:config`: built in the app, never fetched.
     Config,
     /// `:whatsnew`: the changelog compiled in, never fetched.
@@ -327,7 +330,7 @@ impl TextView {
         let what = match self.what {
             TextKind::Yaml { reveal: false } => "yaml",
             TextKind::Yaml { reveal: true } => "yaml, decoded",
-            TextKind::Describe => "describe",
+            TextKind::Describe { .. } => "describe",
             TextKind::Config => return "config".into(),
             TextKind::WhatsNew => return "what's new".into(),
             TextKind::CanI => return format!("can-i {}", self.target.name),
@@ -1533,7 +1536,7 @@ mod tests {
                 name: "c".into(),
             },
             app: None,
-            what: TextKind::Describe,
+            what: TextKind::Describe { reveal: false },
             lines: lines.iter().map(|s| s.to_string()).collect(),
             loading: false,
             error: None,
