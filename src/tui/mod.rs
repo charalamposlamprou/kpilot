@@ -2650,10 +2650,6 @@ fn delete_count(force: bool, finished: usize, total: usize, what: &str) -> Strin
     format!("{} {finished}/{total} {what}", if force { "killing" } else { "deleting" })
 }
 
-/// Helm revisions' `records`, read (one get each) and decoded, in order; the
-/// first that can't be read says why. Never logged: they hold the
-/// release's values. An error names the record and the reason (the API's
-/// message, a timeout, not decodable), never anything of its content.
 /// `helm rollback`, if the release is still as it was when it was asked.
 async fn helm_rollback(
     cluster: Arc<dyn Cluster>,
@@ -2687,6 +2683,10 @@ async fn helm_rollback(
 /// Longer than the five minutes `helm` gives its hooks by itself.
 const HELM_PATIENCE: Duration = Duration::from_secs(6 * 60);
 
+/// Helm revisions' `records`, read (one get each) and decoded, in order; the
+/// first that can't be read says why. Never logged: they hold the
+/// release's values. An error names the record and the reason (the API's
+/// message, a timeout, not decodable), never anything of its content.
 async fn read_releases(cluster: &dyn Cluster, records: &[ObjectRef]) -> Result<Vec<ReleaseDetail>, String> {
     let mut details = Vec::with_capacity(records.len());
     for r in records {

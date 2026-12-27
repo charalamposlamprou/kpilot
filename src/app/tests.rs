@@ -11048,6 +11048,21 @@ fn ctrl_l_on_a_helm_revision_asks_then_rolls_back() {
 }
 
 #[test]
+fn a_helm_rollback_warns_of_an_upgrade_that_may_still_run() {
+    for (status, warns) in
+        [("pending-upgrade", true), ("pending-rollback", true), ("deployed", false), ("failed", false)]
+    {
+        let mut app = helm_to_roll_back(false, 1);
+        let mut rollback = helm_planned(&app.update(ctrl('l')));
+        rollback.status = status.into();
+        app.update(AppEvent::HelmRollbackPlanned { rollback, plan: Ok(Vec::new()) });
+        let Some(Overlay::Confirm(c)) = &app.overlay else { panic!("{status}") };
+        let said = format!("Revision 3 is {status}: helm may still be at it. Go on only if it isn't.");
+        assert_eq!(c.lines.contains(&said), warns, "{status}: {:?}", c.lines);
+    }
+}
+
+#[test]
 fn a_helm_rollback_that_makes_no_sense_or_may_not_be_says_so() {
     // The newest revision is what is there.
     let mut app = helm_to_roll_back(false, 3);

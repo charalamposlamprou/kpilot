@@ -195,6 +195,11 @@ impl App {
             (now, then) => format!("chart {now} → {then}"),
         });
         lines.extend(changes);
+        // Not refused: it is also the way out of a release that is stuck.
+        if rollback.status.starts_with("pending-") {
+            let status = &rollback.status;
+            lines.push(format!("Revision {newest} is {status}: helm may still be at it. Go on only if it isn't."));
+        }
         lines.push(format!("Helm runs its hooks and makes it revision {}. Stored data isn't rolled back.", newest + 1));
         let typed = typed.then(|| what.release.clone());
         self.overlay = Some(Overlay::Confirm(confirmation(

@@ -4,10 +4,13 @@
 //! It gets the kubeconfig and context by name, so before anything is asked
 //! [`ready`] checks that they still lead to the cluster we are connected to.
 
+use std::fs::{File, OpenOptions};
 use std::io::Read as _;
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -58,27 +61,51 @@ pub fn ready(source: &Source, context: &str, server: &str) -> Result<PathBuf, St
     Ok(helm)
 }
 
-/// Runs it to the end; its error is what `helm` said. After `patience` it
-/// is left to run on: stopped halfway, a release stays locked.
-pub fn rollback(source: &Source, helm: &Path, r: &Rollback, patience: Duration) -> Result<(), String> {
+/// A `helm` that was started, and where it writes its errors.
+struct Running {
+    child: Child,
+    said: File,
+}
+
+/// A file with no name for `helm`'s stderr, to write and to read. Not a
+/// pipe: when kpilot quits, `helm` would be killed by the next warning it
+/// prints, and the release would stay locked.
+fn unnamed_file() -> std::io::Result<(File, File)> {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let name = format!("kpilot-helm-{}-{}", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed));
+    let path = std::env::temp_dir().join(name);
+    let write = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?;
+    let read = File::open(&path);
+    // Open, it stays until both are closed.
+    std::fs::remove_file(&path)?;
+    Ok((write, read?))
+}
+
+fn start(source: &Source, helm: &Path, r: &Rollback) -> Result<Running, String> {
+    let (write, said) = unnamed_file().map_err(|e| format!("helm: a file for what it says: {e}"))?;
     let mut cmd = Command::new(helm);
     cmd.args(["rollback", "--kube-context", &r.context, "--namespace", &r.namespace]);
     source.apply(&mut cmd);
     cmd.arg("--").arg(&r.release).arg(r.revision.to_string());
     OVERRIDES.iter().for_each(|name| _ = cmd.env_remove(name));
     cmd.env("HELM_DRIVER", if r.secret { "secret" } else { "configmap" });
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(write);
     // Its own group: closing the terminal doesn't stop it.
     cmd.process_group(0);
-    let mut child = cmd.spawn().map_err(|e| format!("helm: {e}"))?;
-    let mut pipe = child.stderr.take();
+    let child = cmd.spawn().map_err(|e| format!("helm: {e}"))?;
+    Ok(Running { child, said })
+}
+
+/// Runs it to the end; its error is what `helm` said. After `patience` it
+/// is left to run on: stopped halfway, a release stays locked.
+pub fn rollback(source: &Source, helm: &Path, r: &Rollback, patience: Duration) -> Result<(), String> {
+    let Running { mut child, mut said } = start(source, helm, r)?;
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut said = Vec::new();
-        if let Some(pipe) = pipe.as_mut() {
-            let _ = pipe.read_to_end(&mut said);
-        }
-        let _ = tx.send((child.wait(), String::from_utf8_lossy(&said).into_owned()));
+        let status = child.wait();
+        let mut text = Vec::new();
+        let _ = said.read_to_end(&mut text);
+        let _ = tx.send((status, String::from_utf8_lossy(&text).into_owned()));
     });
     match rx.recv_timeout(patience) {
         Ok((Ok(status), _)) if status.success() => Ok(()),
@@ -181,6 +208,25 @@ mod tests {
         let s = setup("silent", "exit 3");
         let helm = ready(&s.source, "dev", "https://127.0.0.1:6443").unwrap();
         assert!(rollback(&s.source, &helm, &web(), PATIENCE).unwrap_err().contains("exit status: 3"));
+    }
+
+    /// It prints warnings, hooks or not: with nobody there to read them it
+    /// mustn't end before the release is unlocked.
+    #[test]
+    fn it_finishes_though_it_prints_after_kpilot_has_quit() {
+        let s = setup(
+            "quit",
+            "sleep 1; echo 'W1227 would violate PodSecurity' >&2; echo done > \"$(dirname \"$0\")/../finished\"",
+        );
+        let helm = ready(&s.source, "dev", "https://127.0.0.1:6443").unwrap();
+        // What quitting does: everything we hold of it is closed.
+        drop(start(&s.source, &helm, &web()).unwrap());
+        let finished = s.dir.join("finished");
+        let by = std::time::Instant::now() + Duration::from_secs(8);
+        while !finished.exists() && std::time::Instant::now() < by {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(finished.exists());
     }
 
     #[test]
