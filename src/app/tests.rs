@@ -6129,9 +6129,19 @@ fn keys_on_a_managed_resource_act_on_the_real_object() {
     let Effect::Explain { target, .. } = &effects[0] else { panic!("{effects:?}") };
     deployment(target);
     app.update(key(KeyCode::Esc));
-    // l: the existing path for a deployment says what it says there.
-    assert!(type_str(&mut app, "l").is_empty());
-    assert_eq!(flashed(&app), "logs are for pods and containers");
+    // l: the Deployment is fetched, then its pods' logs are asked for.
+    let effects = type_str(&mut app, "l");
+    let Effect::FetchManaged { view, target, then: ManagedAction::Logs } = &effects[0] else { panic!("{effects:?}") };
+    deployment(target);
+    let row = row_with(&target.name, "degraded", |r| r.selector = Some("app=web".into()));
+    let fetched = AppEvent::ManagedFetched {
+        view: *view,
+        target: target.clone(),
+        then: ManagedAction::Logs,
+        row: Ok(Box::new(Row::clone(&row))),
+    };
+    let effects = app.update(fetched);
+    assert!(matches!(&effects[..], [Effect::FindLogPods { workload, .. }] if workload.selector == "app=web"));
     // enter: the Deployment is fetched, then opened as in its own table: its pods.
     let effects = app.update(key(KeyCode::Enter));
     let Effect::FetchManaged { view, target, then } = &effects[0] else { panic!("{effects:?}") };
@@ -8769,8 +8779,11 @@ mod xray_view {
         let effects = type_str(&mut app, "y");
         assert!(matches!(&effects[..], [Effect::Fetch { what: TextKind::Yaml { reveal: false }, .. }]));
         app.update(key(KeyCode::Esc));
-        assert!(type_str(&mut app, "l").is_empty());
-        assert_eq!(flash(&app), "logs are for pods and containers");
+        // Its pods' logs, once it is fetched.
+        let effects = type_str(&mut app, "l");
+        assert!(
+            matches!(&effects[..], [Effect::FetchManaged { then: ManagedAction::Logs, target, .. }] if target.name == "web-aaa111")
+        );
         // A pod: its logs as from its row.
         select(&mut app, "Pod web-bbb222-y1");
         let effects = type_str(&mut app, "l");
@@ -10885,4 +10898,94 @@ mod ctx_reread {
         let effects = app.update(key(KeyCode::Char('r')));
         assert!(matches!(&effects[..], [Effect::ReadContexts]), "{effects:?}");
     }
+}
+
+/// A table of `kind` with one row whose pods `selector` picks.
+fn workload_row(kind: &str, selector: Option<&str>, readonly: bool) -> App {
+    let mut kinds = Registry::builtin().kinds().to_vec();
+    kinds.push(argo_kind("Rollout", "rollouts"));
+    let mut app = App::new(FakeCluster::info(), "shop".into(), readonly);
+    app.start();
+    app.update(AppEvent::Discovered { kinds, fresh: true });
+    type_str(&mut app, &format!(":{kind}\n"));
+    set_rows(&mut app, vec![row_with("web", "shop", |r| r.selector = selector.map(Into::into))]);
+    app
+}
+
+#[test]
+fn l_on_a_workload_opens_all_its_pods_logs_once_there_are_any() {
+    for kind in ["deploy", "sts", "ds", "rs", "job", "svc", "rollouts"] {
+        let mut app = workload_row(kind, Some("app=web"), true);
+        let table = app.top().unwrap().id();
+        let effects = type_str(&mut app, "l");
+        let [Effect::FindLogPods { view, workload }] = &effects[..] else { panic!("{kind}: {effects:?}") };
+        assert_eq!((*view, workload.selector.as_str(), workload.target.name.as_str()), (table, "app=web", "web"));
+        let workload = workload.clone();
+        assert_eq!(app.top().unwrap().id(), table, "no view until there are pods");
+        let found = |result| AppEvent::LogPodsFound { view: table, workload: workload.clone(), result };
+        assert!(app.update(found(Ok(0))).iter().all(|e| !matches!(e, Effect::WorkloadLogs { .. })));
+        assert_eq!(
+            (app.top().unwrap().id(), flashed(&app)),
+            (table, format!("{} has no pods", workload.target.label()))
+        );
+        app.update(found(Err("pods is forbidden".into())));
+        assert!(flashed(&app).contains("pods is forbidden"));
+        let effects = app.update(found(Ok(3)));
+        let Some(Effect::WorkloadLogs { view, opts, .. }) =
+            effects.iter().find(|e| matches!(e, Effect::WorkloadLogs { .. }))
+        else {
+            panic!("{kind}: {effects:?}")
+        };
+        assert!(opts.follow && opts.tail_lines == Some(LOG_TAIL));
+        let logs = *view;
+        assert_eq!(app.top().unwrap().id(), logs);
+        assert!(matches!(app.top(), Some(View::Logs(l)) if l.title() == "logs shop/web"));
+        // Asked twice: the second answer opens nothing more.
+        assert!(app.update(found(Ok(3))).is_empty());
+        // Leaving it stops everything behind it.
+        assert!(app.update(key(KeyCode::Esc)).iter().any(|e| matches!(e, Effect::Unwatch(id) if *id == logs)));
+    }
+}
+
+#[test]
+fn a_workload_without_a_selector_never_shows_every_pod() {
+    let mut app = workload_row("svc", None, false);
+    assert!(type_str(&mut app, "l").is_empty());
+    assert_eq!(flashed(&app), "service shop/web selects no pods");
+    // Previous logs are one container's.
+    let mut app = workload_row("deploy", Some("app=web"), false);
+    assert!(type_str(&mut app, "p").is_empty());
+    assert_eq!(flashed(&app), "previous logs are for pods and containers");
+    // And another kind has none.
+    let mut app = workload_row("cm", None, false);
+    assert!(type_str(&mut app, "l").is_empty());
+    assert_eq!(flashed(&app), "logs are for workloads, pods and containers");
+}
+
+#[test]
+fn a_workloads_logs_take_the_log_keys() {
+    let mut app = workload_row("deploy", Some("app=web"), false);
+    let effects = type_str(&mut app, "l");
+    let [Effect::FindLogPods { view, workload }] = &effects[..] else { panic!("{effects:?}") };
+    let found = AppEvent::LogPodsFound { view: *view, workload: workload.clone(), result: Ok(2) };
+    app.update(found);
+    let view = app.top().unwrap().id();
+    for (source, pod) in [(0, "web-7d9f8b6c5-x2k4p"), (1, "web-7d9f8b6c5-9fjzq")] {
+        let (container, role) = ("app".into(), None);
+        let event = WorkloadEvent::Joined { source, pod: pod.into(), container, role, new: false };
+        app.update(AppEvent::WorkloadLog { view, event });
+    }
+    app.update(AppEvent::WorkloadLog { view, event: WorkloadEvent::Count { open: 2, total: 2 } });
+    let title = |app: &App| match app.top() {
+        Some(View::Logs(l)) => l.title(),
+        _ => panic!("logs"),
+    };
+    assert_eq!(title(&app), "logs shop/web · 2 pods");
+    type_str(&mut app, "c");
+    assert_eq!(title(&app), "logs shop/web · x2k4p (1 of 2)");
+    // A window opens every stream again.
+    let effects = type_str(&mut app, "2");
+    assert!(matches!(effects[0], Effect::Unwatch(old) if old == view), "{effects:?}");
+    let Effect::WorkloadLogs { opts, workload, .. } = &effects[1] else { panic!("{effects:?}") };
+    assert_eq!((opts.since_seconds, workload.selector.as_str()), (Some(300), "app=web"));
 }

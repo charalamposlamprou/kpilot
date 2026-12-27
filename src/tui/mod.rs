@@ -14,6 +14,7 @@ mod discovery;
 mod forward;
 mod logstream;
 mod suspend;
+mod workload_logs;
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, IsTerminal, Write};
@@ -1269,7 +1270,8 @@ impl Executor {
             Effect::Watch { view, .. }
             | Effect::WatchHistory { view, .. }
             | Effect::Logs { view, .. }
-            | Effect::AllLogs { view, .. } => {
+            | Effect::AllLogs { view, .. }
+            | Effect::WorkloadLogs { view, .. } => {
                 self.feeds.insert(*view, effect.clone());
             }
             Effect::WatchRollouts { view, namespaces, .. } if namespaces.is_empty() => {
@@ -1528,6 +1530,25 @@ impl Executor {
             // aborts them all.
             Effect::AllLogs { view, target, containers, opts } => {
                 let handle = tokio::spawn(logstream::stream_all_logs(view, cluster, target, containers, opts, tx));
+                self.track(view, handle);
+            }
+            Effect::FindLogPods { view, workload } => {
+                tokio::spawn(async move {
+                    let pods = crate::model::registry::Registry::builtin().lookup("pods").cloned().expect("builtin");
+                    let namespace = workload.target.namespace.as_deref();
+                    let listed = cluster.list(&pods, namespace, Some(&workload.selector), None);
+                    let result = match tokio::time::timeout(REQUEST_TIMEOUT, listed).await {
+                        Ok(Ok(pods)) => Ok(pods.len()),
+                        Ok(Err(e)) => Err(e.to_string()),
+                        Err(_) => Err("timed out".into()),
+                    };
+                    let _ = tx.send(AppEvent::LogPodsFound { view, workload, result });
+                });
+            }
+            // One task for the watches and every stream: closing the view
+            // aborts them all.
+            Effect::WorkloadLogs { view, workload, opts } => {
+                let handle = tokio::spawn(workload_logs::run(view, cluster, *workload, opts, tx));
                 self.track(view, handle);
             }
             Effect::Xray { view, request, merge } => {
@@ -3950,6 +3971,39 @@ mod tests {
     fn object(kind: &str, name: &str) -> ObjectRef {
         let kind = crate::model::registry::Registry::builtin().lookup(kind).unwrap().clone();
         ObjectRef { kind, namespace: Some("shop".into()), name: name.into() }
+    }
+
+    #[tokio::test]
+    async fn a_workloads_pods_are_counted_by_its_selector_then_streamed_until_unwatched() {
+        use crate::app::workload_logs::{Workload, WorkloadEvent};
+        let cluster = FakeCluster::new();
+        for (name, app) in [("web-1", "web"), ("db-0", "db")] {
+            let pod = serde_json::json!({"metadata": {"name": name, "namespace": "shop", "uid": name, "labels": {"app": app}},
+                "spec": {"containers": [{"name": "app"}]},
+                "status": {"phase": "Running", "containerStatuses": [{"name": "app", "state": {"running": {}}}]}});
+            put(&cluster, "pods", pod);
+        }
+        let (mut exec, mut rx) = executor(Arc::new(cluster));
+        let workload = Box::new(Workload { target: object("deploy", "web"), selector: "app=web".into() });
+        exec.run(Effect::FindLogPods { view: 7, workload: workload.clone() });
+        let found = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.expect("an answer");
+        assert!(matches!(&found, Some(AppEvent::LogPodsFound { view: 7, result: Ok(1), .. })), "{found:?}");
+        exec.run(Effect::WorkloadLogs { view: 8, workload, opts: crate::app::log_opts(false, None) });
+        loop {
+            match tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.expect("a pod") {
+                Some(AppEvent::WorkloadLog { view: 8, event: WorkloadEvent::Joined { pod, .. } }) => {
+                    assert_eq!(pod, "web-1");
+                    break;
+                }
+                Some(AppEvent::WorkloadLog { view: 8, .. }) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        // Tracked: gone with its view, and started again on a cluster the
+        // kubeconfig moved.
+        assert!(exec.tasks.contains_key(&8) && exec.feeds.contains_key(&8));
+        exec.run(Effect::Unwatch(8));
+        assert!(!exec.tasks.contains_key(&8) && !exec.feeds.contains_key(&8));
     }
 
     #[tokio::test]

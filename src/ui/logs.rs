@@ -40,6 +40,9 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView, now: i64) {
     if let Some(secs) = view.window.filter(|_| !switches_in_row) {
         title.push(Span::styled(format!("last {} ", LogView::window_label(secs)), theme::filter()));
     }
+    if let Some(pods) = view.left_out() {
+        title.push(Span::styled(format!("{pods} "), theme::warn()));
+    }
     if view.severe {
         title.push(Span::styled("warn+ ", theme::filter()));
     }
@@ -56,7 +59,8 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView, now: i64) {
     let status_w = if status.is_some() { status_w } else { 0 };
     let room = (area.width as usize).saturating_sub(2 + state + 2 + status_w).max(12);
     // "logs shop/web-1:app" is the breadcrumb's; here the kind of view stands apart.
-    let name = view.title();
+    // Which pods are missing comes with the state, which is never cut.
+    let name = if view.workload.is_some() { view.workload_title(false) } else { view.title() };
     let name = fit(name.strip_prefix("logs ").unwrap_or(&name), room.saturating_sub(7));
     title.splice(
         0..0,
@@ -86,9 +90,14 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView, now: i64) {
     }
 
     let visible: Vec<(usize, &LogLine)> = view.lines.iter().enumerate().filter(|(_, l)| view.visible(l)).collect();
-    // The container's name and two spaces, before its lines.
-    let names = view.name_width();
-    let prefix = |l: &LogLine| if view.container(l.source).is_some() && !l.named { names + 2 } else { 0 };
+    // The container's name and two spaces, before its lines; in a
+    // workload's logs the pod's, after its role.
+    let (labels, roles) = view.prefix_widths();
+    let names = view.name_width().max(labels + if roles > 0 { roles + 1 } else { 0 });
+    // A workload's notes name their pod themselves.
+    let of_pod = |l: &LogLine| view.prefix(l).filter(|_| !LogView::is_mark(l));
+    let of_container = |l: &LogLine| view.container(l.source).is_some() && !l.named;
+    let prefix = |l: &LogLine| if of_container(l) || of_pod(l).is_some() { names + 2 } else { 0 };
     let mut end_note = view.ended.as_ref().map(|e| match e {
         Some(err) => (format!("— stream ended: {err} —"), theme::error()),
         None => ("— end of log —".to_owned(), theme::label()),
@@ -209,6 +218,17 @@ pub fn draw(buf: &mut Buffer, area: Rect, view: &mut LogView, now: i64) {
             if let (Some(name), Some(source), false) = (view.container(raw.source), raw.source, raw.named) {
                 let name = Span::styled(format!("{name:<names$}"), theme::container(source));
                 line.spans.splice(0..0, [name, Span::raw("  ")]);
+            }
+            if let Some(p) = of_pod(raw) {
+                let role = p.role.unwrap_or_default();
+                let new = ["canary", "preview"].contains(&role);
+                let mut spans = Vec::new();
+                if roles > 0 {
+                    let style = if new { theme::filter() } else { theme::label() };
+                    spans.push(Span::styled(format!("{role:<roles$} "), style));
+                }
+                spans.push(Span::styled(format!("{:<labels$}  ", p.label), theme::container(p.color)));
+                line.spans.splice(0..0, spans);
             }
             // The last error, jumped to: in the error colour until a key.
             if view.highlight == Some(i) { line.style(theme::error()) } else { line }

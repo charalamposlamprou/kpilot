@@ -12,6 +12,7 @@ pub mod prompt;
 mod pulses;
 mod trail;
 pub mod views;
+pub mod workload_logs;
 mod xray;
 
 use std::cell::Cell;
@@ -21,6 +22,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 
+use crate::app::workload_logs::{Workload, WorkloadEvent};
 use crate::cluster::{Cluster, ClusterInfo, LogOpts, LogTarget, Usage, UsageKind, WatchParams};
 use crate::config::{Config, GuardAction, Settings, SidebarMode, Skin};
 use crate::explain_gather::ExplainKinds;
@@ -37,6 +39,7 @@ use crate::model::filter::Filter;
 use crate::model::guardrail::{Verdict, evaluate};
 use crate::model::helm;
 use crate::model::identity;
+use crate::model::log_pods::is_workload;
 use crate::model::pod_status::LastTermination;
 use crate::model::ports::{ForwardInfo, ForwardState, ForwardTarget, default_local};
 use crate::model::pvc_browse::Placement;
@@ -73,6 +76,8 @@ const MAX_LISTED: usize = 5;
 const MAX_TYPED: usize = 253;
 /// Log lines asked for when a log view opens.
 const LOG_TAIL: i64 = 200;
+/// `l` on anything else.
+const NO_LOGS: &str = "logs are for workloads, pods and containers";
 /// How often the table on screen asks for CPU and memory use.
 pub const USAGE_EVERY: Duration = Duration::from_secs(15);
 /// How often a cluster without a metrics API is asked again, in case
@@ -356,6 +361,17 @@ pub enum AppEvent {
         source: u8,
         event: LogEvent,
     },
+    /// What the task behind a workload's log view says.
+    WorkloadLog {
+        view: ViewId,
+        event: WorkloadEvent,
+    },
+    /// How many pods `workload` has, asked by `l` in `view`.
+    LogPodsFound {
+        view: ViewId,
+        workload: Box<Workload>,
+        result: Result<usize, String>,
+    },
     /// Connected to a context: its settings from the config, and the
     /// namespaces remembered for it.
     ContextSwitched {
@@ -615,6 +631,19 @@ pub enum Effect {
         view: ViewId,
         target: LogTarget,
         containers: Vec<String>,
+        opts: LogOpts,
+    },
+    /// Counts `workload`'s pods ([`AppEvent::LogPodsFound`]): without any
+    /// there is no log view to open.
+    FindLogPods {
+        view: ViewId,
+        workload: Box<Workload>,
+    },
+    /// The logs of `workload`'s pods, those that come later too
+    /// ([`AppEvent::WorkloadLog`]).
+    WorkloadLogs {
+        view: ViewId,
+        workload: Box<Workload>,
         opts: LogOpts,
     },
     /// Fetches what an Xray view's trees are built from
@@ -1853,12 +1882,34 @@ impl App {
             AppEvent::ContainerLog { view, source, event } => {
                 if let Some(View::Logs(l)) = self.views.iter_mut().find(|v| v.id() == view) {
                     match event {
-                        LogEvent::Lines(lines) => l.push_from(source, lines),
-                        LogEvent::Resumed => l.mark_from(Some(source), LogView::MARK),
-                        LogEvent::Notice(text) => l.mark_from(Some(source), &LogView::notice(&text)),
+                        LogEvent::Lines(lines) => l.push_from(source.into(), lines),
+                        LogEvent::Resumed => l.mark_from(Some(source.into()), LogView::MARK),
+                        LogEvent::Notice(text) => l.mark_from(Some(source.into()), &LogView::notice(&text)),
                         LogEvent::Ended { error, how } => l.container_ended(source, error, &how),
                     }
                     self.dirty = true;
+                }
+            }
+            AppEvent::WorkloadLog { view, event } => {
+                if let Some(View::Logs(l)) = self.views.iter_mut().find(|v| v.id() == view) {
+                    l.workload_event(event);
+                    self.dirty = true;
+                }
+            }
+            AppEvent::LogPodsFound { view, workload, result } => {
+                // Only while what it was asked from is still on top.
+                if self.top().map(View::id) != Some(view) || self.busy() {
+                    return Vec::new();
+                }
+                match result {
+                    Ok(0) => self.flash_warn(format!("{} has no pods", workload.target.label())),
+                    Ok(_) => {
+                        let view = self.next_id();
+                        self.views.push(View::Logs(LogView::of_workload(view, (*workload).clone())));
+                        self.dirty = true;
+                        return vec![Effect::WorkloadLogs { view, workload, opts: log_opts(false, None) }];
+                    }
+                    Err(e) => self.flash_error(format!("pods of {}: {e}", workload.target.label())),
                 }
             }
             AppEvent::NewerRelease(v) => {
@@ -3156,11 +3207,11 @@ impl App {
                 Vec::new()
             }
             Action::Explain => self.push_explain(target),
-            Action::Logs if pod => {
+            Action::Logs if pod || is_workload(&target.kind) => {
                 vec![Effect::FetchManaged { view, target: Box::new(target), then: ManagedAction::Logs }]
             }
             Action::Logs => {
-                self.flash_info("logs are for pods and containers");
+                self.flash_info(NO_LOGS);
                 Vec::new()
             }
             _ if !pod => {
@@ -3254,6 +3305,7 @@ impl App {
             // A paused view stays paused: `+N new` recounts with it.
             Action::Severity => l.toggle_severe(),
             // A paused view keeps its top line, as with `!`.
+            Action::Container if l.workload.is_some() => l.cycle_shown(),
             Action::Container => l.cycle_container(),
             Action::Since(n) => {
                 if l.previous {
@@ -3267,14 +3319,15 @@ impl App {
                 }
                 let old = l.id;
                 let (target, containers) = (l.target.clone(), l.containers.clone());
+                let workload = l.workload.as_ref().map(|w| Box::new(w.workload.clone()));
                 let id = self.next_id();
                 let Some(View::Logs(l)) = self.views.last_mut() else { return Vec::new() };
                 l.reopen(id, window);
                 let opts = log_opts(false, window);
-                let open = if containers.is_empty() {
-                    Effect::Logs { view: id, target, opts }
-                } else {
-                    Effect::AllLogs { view: id, target, containers, opts }
+                let open = match workload {
+                    Some(workload) => Effect::WorkloadLogs { view: id, workload, opts },
+                    None if containers.is_empty() => Effect::Logs { view: id, target, opts },
+                    None => Effect::AllLogs { view: id, target, containers, opts },
                 };
                 return vec![Effect::Unwatch(old), open];
             }
@@ -4631,7 +4684,11 @@ impl App {
         match then {
             ManagedAction::Enter if target.kind.is("argoproj.io", "applications") => self.open_app_resources(target),
             ManagedAction::Enter => vec![Effect::FetchManaged { view, target: Box::new(target), then }],
-            // Only a pod's logs need its row; anything else says so at once.
+            // A pod's logs need its row, a workload's its selector; anything
+            // else says so at once.
+            ManagedAction::Logs if is_workload(&target.kind) => {
+                vec![Effect::FetchManaged { view, target: Box::new(target), then }]
+            }
             _ if target.kind.is("", "pods") => vec![Effect::FetchManaged { view, target: Box::new(target), then }],
             _ => self.logs_on(&target.kind, TableMode::Resource, row, then == ManagedAction::PreviousLogs),
         }
@@ -4793,11 +4850,30 @@ impl App {
                 }
                 if previous { self.previous_logs_of_pod(&row) } else { self.logs_of_pod(&row) }
             }
+            TableMode::Resource if previous && is_workload(kind) => {
+                self.flash_info("previous logs are for pods and containers");
+                Vec::new()
+            }
+            TableMode::Resource if is_workload(kind) => self.logs_of_workload(kind, &row),
             _ => {
-                self.flash_info("logs are for pods and containers");
+                self.flash_info(NO_LOGS);
                 Vec::new()
             }
         }
+    }
+
+    /// `l` on a workload: all its pods' logs in one view, once it is known
+    /// to have pods.
+    fn logs_of_workload(&mut self, kind: &ResourceKind, row: &Row) -> Vec<Effect> {
+        let namespace = (!row.namespace.is_empty()).then(|| row.namespace.clone());
+        let target = ObjectRef { kind: kind.clone(), namespace, name: row.name.clone() };
+        // An empty selector would match every pod in the namespace.
+        let Some(selector) = row.selector.clone().filter(|s| !s.is_empty()) else {
+            self.flash_warn(format!("{} selects no pods", target.label()));
+            return Vec::new();
+        };
+        let Some(view) = self.top().map(View::id) else { return Vec::new() };
+        vec![Effect::FindLogPods { view, workload: Box::new(Workload { target, selector }) }]
     }
 
     /// `l` on a pod: its default container, its only one, or all of them

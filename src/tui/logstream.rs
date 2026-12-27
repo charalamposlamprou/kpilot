@@ -7,6 +7,7 @@ use std::time::Duration;
 use futures::StreamExt;
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::app::workload_logs::WorkloadEvent;
 use crate::app::{AppEvent, LogEvent, LogView, ViewId};
 use crate::cluster::{Cluster, LogOpts, LogTarget};
 use crate::model::pod_status::{LastTermination, container_status};
@@ -165,23 +166,35 @@ fn down(status: Option<&serde_json::Value>) -> Option<PodState> {
 }
 
 /// Where a stream's events go: a one-container view's own events, or, for
-/// one container of an all-containers view, tagged with its index.
-struct Sink {
-    view: ViewId,
-    source: Option<u8>,
-    tx: UnboundedSender<AppEvent>,
+/// one container of an all-containers view or of a workload's, tagged with
+/// its index.
+#[derive(Clone)]
+pub(super) struct Sink {
+    pub view: ViewId,
+    pub source: Source,
+    pub tx: UnboundedSender<AppEvent>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Source {
+    Only,
+    Container(u8),
+    Workload(u16),
 }
 
 impl Sink {
     /// False once the app is gone.
-    fn send(&self, event: LogEvent) -> bool {
+    pub fn send(&self, event: LogEvent) -> bool {
         let view = self.view;
         let event = match (self.source, event) {
-            (Some(source), event) => AppEvent::ContainerLog { view, source, event },
-            (None, LogEvent::Lines(lines)) => AppEvent::LogLines { view, lines },
-            (None, LogEvent::Resumed) => AppEvent::LogResumed { view },
-            (None, LogEvent::Notice(text)) => AppEvent::LogNotice { view, text },
-            (None, LogEvent::Ended { error, .. }) => AppEvent::LogEnded { view, error },
+            (Source::Container(source), event) => AppEvent::ContainerLog { view, source, event },
+            (Source::Workload(source), event) => {
+                AppEvent::WorkloadLog { view, event: WorkloadEvent::Log { source, event } }
+            }
+            (Source::Only, LogEvent::Lines(lines)) => AppEvent::LogLines { view, lines },
+            (Source::Only, LogEvent::Resumed) => AppEvent::LogResumed { view },
+            (Source::Only, LogEvent::Notice(text)) => AppEvent::LogNotice { view, text },
+            (Source::Only, LogEvent::Ended { error, .. }) => AppEvent::LogEnded { view, error },
         };
         self.tx.send(event).is_ok()
     }
@@ -200,7 +213,7 @@ pub async fn stream_all_logs(
 ) {
     let streams = containers.into_iter().zip(0..=u8::MAX).map(|(container, source)| {
         let target = LogTarget { container: Some(container), ..target.clone() };
-        let sink = Sink { view, source: Some(source), tx: tx.clone() };
+        let sink = Sink { view, source: Source::Container(source), tx: tx.clone() };
         stream(sink, cluster.clone(), target, opts.clone())
     });
     futures::future::join_all(streams).await;
@@ -216,10 +229,10 @@ pub async fn stream_logs(
     opts: LogOpts,
     tx: UnboundedSender<AppEvent>,
 ) {
-    stream(Sink { view, source: None, tx }, cluster, target, opts).await;
+    stream(Sink { view, source: Source::Only, tx }, cluster, target, opts).await;
 }
 
-async fn stream(sink: Sink, cluster: Arc<dyn Cluster>, target: LogTarget, opts: LogOpts) {
+pub(super) async fn stream(sink: Sink, cluster: Arc<dyn Cluster>, target: LogTarget, opts: LogOpts) {
     let view = sink.view;
     let resumable = opts.follow && !opts.previous;
     let mut last: Option<String> = None;
@@ -229,6 +242,9 @@ async fn stream(sink: Sink, cluster: Arc<dyn Cluster>, target: LogTarget, opts: 
     let mut at_last: Vec<String> = Vec::new();
     // Whether the view was told the container is down, in this down period.
     let mut told_down = false;
+    // The error a workload's view was told of: one of many pods failing
+    // would go unnoticed.
+    let mut told_error: Option<String> = None;
     // Whether any line came yet: until then a container that hasn't
     // started (PodInitializing) is asked again every second (the first
     // `QUICK_TRIES` times), and there is no gap to mark.
@@ -336,6 +352,15 @@ async fn stream(sink: Sink, cluster: Arc<dyn Cluster>, target: LogTarget, opts: 
         }
         if let Some(e) = &error {
             tracing::debug!("log stream of {} dropped: {e}", target.pod);
+            // Not the first time: it may pass, and the other pods' first
+            // lines, on their way, would push it off the screen.
+            let again = reopened && !delivered;
+            if matches!(sink.source, Source::Workload(_)) && again && told_error.as_ref() != Some(e) {
+                told_error = Some(e.clone());
+                if !sink.send(LogEvent::Notice(e.clone())) {
+                    return;
+                }
+            }
         }
         if delivered {
             backoff = BACKOFF_START;

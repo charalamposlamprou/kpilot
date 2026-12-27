@@ -1,5 +1,6 @@
 //! What can be on the view stack.
 
+use crate::app::workload_logs::WorkloadLogs;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use regex::{Regex, RegexBuilder};
@@ -406,7 +407,9 @@ pub struct LogLine {
     pub text: String,
     /// The container it came from (into the view's `containers`); `None`
     /// in a one-container view, and for the view's own markers.
-    pub source: Option<u8>,
+    pub source: Option<u16>,
+    /// Its pod's role in a Rollout as it came, in a workload's view.
+    pub role: Option<&'static str>,
     /// The lines pushed before it: what arrived while paused is new.
     seq: u64,
     /// It names its container itself (`install-otel exited…`), so it is
@@ -477,6 +480,9 @@ pub struct LogView {
     pub only: Option<u8>,
     /// The containers whose stream has ended, by index.
     done: Vec<bool>,
+    /// A workload's pods, when the view shows theirs (`target` names the
+    /// workload then); `containers` is empty.
+    pub workload: Option<WorkloadLogs>,
     /// Stick to the newest line. Off is "paused": lines keep arriving.
     pub follow: bool,
     pub timestamps: bool,
@@ -525,6 +531,7 @@ impl LogView {
             containers: Vec::new(),
             only: None,
             done: Vec::new(),
+            workload: None,
             follow: true,
             timestamps: false,
             wrap: false,
@@ -571,7 +578,7 @@ impl LogView {
     }
 
     /// The name a line is prefixed with, in an all-containers view.
-    pub fn container(&self, source: Option<u8>) -> Option<&str> {
+    pub fn container(&self, source: Option<u16>) -> Option<&str> {
         self.containers.get(usize::from(source?)).map(String::as_str)
     }
 
@@ -594,6 +601,9 @@ impl LogView {
 
     pub fn title(&self) -> String {
         let t = &self.target;
+        if self.workload.is_some() {
+            return self.workload_title(true);
+        }
         let container = match t.container.as_deref() {
             Some(c) => format!(":{c}"),
             None if self.is_all() => match self.only {
@@ -608,6 +618,14 @@ impl LogView {
             (None, true) => " (previous)".to_owned(),
         };
         format!("logs {}/{}{container}{prev}", t.namespace, t.pod)
+    }
+
+    /// The title of a workload's logs; `left_out`: how many pods aren't
+    /// shown too, where nothing else says it.
+    pub fn workload_title(&self, left_out: bool) -> String {
+        let t = &self.target;
+        let shown = self.shown(left_out);
+        format!("logs {}/{}{}{shown}", t.namespace, t.pod, if shown.is_empty() { "" } else { " · " })
     }
 
     /// How the container ended, as of `now` (Unix seconds: the date shows
@@ -646,10 +664,11 @@ impl LogView {
     }
 
     /// The next line, as pushed now.
-    fn line(&mut self, text: String, source: Option<u8>) -> LogLine {
+    pub(super) fn line(&mut self, text: String, source: Option<u16>) -> LogLine {
         self.pushed += 1;
         let level = if Self::is_mark(&text) { Severity::Other } else { severity(Self::message(&text)) };
-        LogLine { text, source, seq: self.pushed - 1, named: false, level }
+        let role = self.workload.as_ref().and_then(|w| w.role(source));
+        LogLine { text, source, role, seq: self.pushed - 1, named: false, level }
     }
 
     pub fn push(&mut self, lines: Vec<String>) {
@@ -664,7 +683,7 @@ impl LogView {
     /// in by kubelet's timestamp: a backlog older than what is shown goes
     /// above it. Nothing merges above a marker; past the last one the
     /// lines are in time order, and so are `lines`.
-    pub fn push_from(&mut self, source: u8, lines: Vec<String>) {
+    pub fn push_from(&mut self, source: u16, lines: Vec<String>) {
         let new: Vec<LogLine> = lines.into_iter().map(|t| self.line(t, Some(source))).collect();
         let Some(first) = new.first().and_then(|l| Self::timestamp(l)) else {
             self.lines.extend(new);
@@ -716,7 +735,7 @@ impl LogView {
     }
 
     /// A marker from container `source`, or the view's own (`None`).
-    pub fn mark_from(&mut self, source: Option<u8>, mark: &str) {
+    pub fn mark_from(&mut self, source: Option<u16>, mark: &str) {
         let line = self.line(mark.to_owned(), source);
         self.lines.push_back(line);
         self.cap();
@@ -738,9 +757,9 @@ impl LogView {
             return;
         }
         let name = self.containers[usize::from(source)].clone();
-        let at = self.lines.iter().rposition(|l| l.source == Some(source)).map_or(self.lines.len(), |i| i + 1);
+        let at = self.lines.iter().rposition(|l| l.source == Some(source.into())).map_or(self.lines.len(), |i| i + 1);
         let anchor = self.anchor();
-        let mut line = self.line(format!("{MARK_PREFIX}{name} exited{how}"), Some(source));
+        let mut line = self.line(format!("{MARK_PREFIX}{name} exited{how}"), Some(source.into()));
         line.named = true;
         let shown = anchor.is_some_and(|raw| at <= raw) && self.visible(&line);
         self.lines.insert(at, line);
@@ -790,7 +809,7 @@ impl LogView {
 
     /// Changes what shows; paused, the first line shown stays on top (or
     /// the next one that still shows).
-    fn refilter(&mut self, change: impl FnOnce(&mut Self)) {
+    pub(super) fn refilter(&mut self, change: impl FnOnce(&mut Self)) {
         let anchor = self.anchor();
         change(self);
         if let Some(raw) = anchor {
@@ -912,8 +931,11 @@ impl LogView {
     /// are a container's that `c` hides.
     pub fn visible(&self, line: &LogLine) -> bool {
         if let (Some(only), Some(source)) = (self.only, line.source)
-            && only != source
+            && u16::from(only) != source
         {
+            return false;
+        }
+        if !self.workload_shows(line) {
             return false;
         }
         if Self::is_mark(line) {
@@ -922,7 +944,9 @@ impl LogView {
         let msg = Self::message(line);
         let name = self.container(line.source);
         (!self.severe || is_severe(msg))
-            && self.filter.as_ref().is_none_or(|f| f.is_match_any([Some(msg), name].into_iter().flatten()))
+            && self.filter.as_ref().is_none_or(|f| {
+                f.is_match_any([Some(msg), name].into_iter().flatten().chain(self.workload_names(line)))
+            })
     }
 }
 
@@ -1776,7 +1800,7 @@ mod tests {
         // time; the last to arrive holds the oldest lines.
         for source in (0..5u8).rev() {
             let lines = (0..3000).map(|i| at(i * 5 + source as usize, "x")).collect();
-            l.push_from(source, lines);
+            l.push_from(source.into(), lines);
         }
         assert_eq!(l.lines.len(), LOG_LINES);
         let first = l.lines.iter().map(|x| LogView::message(x).to_owned()).take(5).collect::<Vec<_>>();
