@@ -39,6 +39,8 @@ pub enum Pending {
         revision: i64,
         template: serde_json::Value,
     },
+    /// A Helm release, by `helm rollback`.
+    HelmRollback(Box<super::HelmRollback>),
     Scale(ObjectRef, i32),
     Restart(ObjectRef),
     /// A refresh, sync or terminate of an Argo CD Application: `patch`.

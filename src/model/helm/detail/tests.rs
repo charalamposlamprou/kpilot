@@ -1206,3 +1206,25 @@ fn flags_paths_arns_dashed_sk_names_and_cert_keys_are_shown() {
         ("tls/cert", json!("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")),
     ]);
 }
+
+#[test]
+fn a_change_summary_counts_values_and_names_objects_and_shows_no_value() {
+    let (a, b) = (detail(1, "nginx:1.0"), detail(2, "nginx:2.0"));
+    let lines = change_summary(&a, &b);
+    let all = lines.join("\n");
+    assert!(all.starts_with("changes "), "{all}");
+    assert!(all.contains("Deployment shop/web"), "{all}");
+    assert!(!all.contains("nginx"), "{all}");
+    assert_hidden(&all);
+    assert_eq!(change_summary(&a, &a), ["nothing differs between the two"]);
+    // Many objects: the first few by name.
+    let with = |n: usize| {
+        let mut r = release(1, "nginx:1.0", "");
+        let one = |i| format!("---\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c{i}\n  namespace: shop\n");
+        r["manifest"] = (0..n).map(one).collect::<String>().into();
+        decode_detail(&record(&r)).unwrap()
+    };
+    let want =
+        "changes 6 objects: ConfigMap shop/c0 (added), ConfigMap shop/c1 (added), ConfigMap shop/c2 (added) and 3 more";
+    assert_eq!(change_summary(&with(0), &with(6)), [want]);
+}

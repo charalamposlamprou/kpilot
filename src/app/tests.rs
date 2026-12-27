@@ -10989,3 +10989,129 @@ fn a_workloads_logs_take_the_log_keys() {
     let Effect::WorkloadLogs { opts, workload, .. } = &effects[1] else { panic!("{effects:?}") };
     assert_eq!((opts.since_seconds, workload.selector.as_str()), (Some(300), "app=web"));
 }
+
+/// Release web's history as `helm_history`, revision 3 the newest and
+/// deployed, the cursor on revision `on`.
+fn helm_to_roll_back(readonly: bool, on: i64) -> App {
+    let mut app = helm_history(readonly, true);
+    let mut rows = helm_revisions(true);
+    let newest = Arc::make_mut(&mut rows[0]);
+    newest.current = true;
+    newest.cells[2] = "deployed".into();
+    newest.cells[3] = "web-1.3.0".into();
+    rows_arrive(&mut app, rows, true);
+    type_str(&mut app, "g");
+    for _ in on..3 {
+        type_str(&mut app, "j");
+    }
+    app
+}
+
+fn helm_planned(effects: &[Effect]) -> Box<HelmRollback> {
+    let [Effect::PlanHelmRollback(r)] = effects else { panic!("{effects:?}") };
+    r.clone()
+}
+
+#[test]
+fn ctrl_l_on_a_helm_revision_asks_then_rolls_back() {
+    let mut app = helm_to_roll_back(false, 1);
+    let r = helm_planned(&app.update(ctrl('l')));
+    assert_eq!((r.what.release.as_str(), r.what.namespace.as_str(), r.what.revision), ("web", "shop", 1));
+    assert_eq!((r.what.context.as_str(), r.newest, r.status.as_str()), ("kind-dev", 3, "deployed"));
+    assert_eq!(
+        (r.record.name.as_str(), r.newest_record.name.as_str()),
+        ("sh.helm.release.v1.web.v1", "sh.helm.release.v1.web.v3")
+    );
+    let plan = Ok(vec!["changes 2 values".into(), "changes Deployment shop/web".into()]);
+    assert!(app.update(AppEvent::HelmRollbackPlanned { rollback: r.clone(), plan }).is_empty());
+    let Some(Overlay::Confirm(c)) = &app.overlay else { panic!("asks first") };
+    assert!(!c.focus_yes && c.typed.is_none());
+    assert_eq!(
+        c.lines,
+        [
+            "Roll release shop/web back from revision 3 to revision 1?",
+            "chart web-1.3.0 → web-1.0.0",
+            "changes 2 values",
+            "changes Deployment shop/web",
+            "Helm runs its hooks and makes it revision 4. Stored data isn't rolled back.",
+        ]
+    );
+    // Cancel is first.
+    assert!(app.update(key(KeyCode::Enter)).is_empty());
+    let plan = Ok(Vec::new());
+    app.update(AppEvent::HelmRollbackPlanned { rollback: r.clone(), plan });
+    app.update(key(KeyCode::Tab));
+    assert_eq!(
+        app.update(key(KeyCode::Enter)).first().map(|e| format!("{e:?}")),
+        Some(format!("{:?}", Effect::HelmRollback(r)))
+    );
+}
+
+#[test]
+fn a_helm_rollback_warns_of_an_upgrade_that_may_still_run() {
+    for (status, warns) in
+        [("pending-upgrade", true), ("pending-rollback", true), ("deployed", false), ("failed", false)]
+    {
+        let mut app = helm_to_roll_back(false, 1);
+        let mut rollback = helm_planned(&app.update(ctrl('l')));
+        rollback.status = status.into();
+        app.update(AppEvent::HelmRollbackPlanned { rollback, plan: Ok(Vec::new()) });
+        let Some(Overlay::Confirm(c)) = &app.overlay else { panic!("{status}") };
+        let said = format!("Revision 3 is {status}: helm may still be at it. Go on only if it isn't.");
+        assert_eq!(c.lines.contains(&said), warns, "{status}: {:?}", c.lines);
+    }
+}
+
+#[test]
+fn a_helm_rollback_that_makes_no_sense_or_may_not_be_says_so() {
+    // The newest revision is what is there.
+    let mut app = helm_to_roll_back(false, 3);
+    assert!(app.update(ctrl('l')).is_empty());
+    assert_eq!(flashed(&app), "revision 3 is the newest: pick an older one to go back to");
+    let mut app = helm_to_roll_back(true, 1);
+    assert!(app.update(ctrl('l')).is_empty());
+    assert_eq!(flashed(&app), "read-only mode: changes are disabled");
+    // It can't be planned.
+    let mut app = helm_to_roll_back(false, 1);
+    let rollback = helm_planned(&app.update(ctrl('l')));
+    let plan = Err("helm isn't installed (not on the PATH)".into());
+    app.update(AppEvent::HelmRollbackPlanned { rollback: rollback.clone(), plan });
+    assert!(app.overlay.is_none());
+    assert_eq!(flashed(&app), "helm isn't installed (not on the PATH)");
+    // Read-only by the time it is confirmed: a config reload can do that.
+    app.update(AppEvent::HelmRollbackPlanned { rollback: rollback.clone(), plan: Ok(Vec::new()) });
+    app.readonly = true;
+    app.update(key(KeyCode::Tab));
+    assert!(app.update(key(KeyCode::Enter)).is_empty());
+    assert_eq!(flashed(&app), "read-only mode: changes are disabled");
+    // From another context: too late.
+    app.readonly = false;
+    let mut late = rollback;
+    late.what.context = "prod".into();
+    app.update(AppEvent::HelmRollbackPlanned { rollback: late, plan: Ok(Vec::new()) });
+    assert!(app.overlay.is_none());
+}
+
+#[test]
+fn guardrails_apply_to_a_helm_rollback() {
+    use crate::config::{GuardRule, Guardrail};
+    let rule = |resources: &[&str], rule| Guardrail {
+        contexts: Vec::new(),
+        namespaces: vec!["shop".into()],
+        resources: resources.iter().map(|r| r.to_string()).collect(),
+        actions: vec![GuardAction::Rollback],
+        rule,
+        reason: Some("ask first".into()),
+    };
+    for resources in [&[][..], &["helm"], &["releases"]] {
+        let mut app = helm_to_roll_back(false, 1);
+        app.settings.guardrails = vec![rule(resources, GuardRule::Deny)];
+        assert!(app.update(ctrl('l')).is_empty(), "{resources:?}");
+        assert_eq!(flashed(&app), "blocked by guardrail: ask first");
+    }
+    let mut app = helm_to_roll_back(false, 1);
+    app.settings.guardrails = vec![rule(&["helm"], GuardRule::TypeName)];
+    let rollback = helm_planned(&app.update(ctrl('l')));
+    app.update(AppEvent::HelmRollbackPlanned { rollback, plan: Ok(Vec::new()) });
+    assert!(matches!(&app.overlay, Some(Overlay::Confirm(c)) if c.typed.as_deref() == Some("web")));
+}

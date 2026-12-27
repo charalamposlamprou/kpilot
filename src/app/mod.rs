@@ -51,6 +51,7 @@ use crate::model::table::{Sort, SortKey, TableModel};
 use crate::render::describe::Document;
 use crate::state::Remembered;
 use command::{Command, NsArg};
+pub use helm_docs::HelmRollback;
 use keymap::Action;
 use overlay::{Confirm, ForwardChoice, ForwardStart, HelpState, Input, InputFor, Overlay, Pending, PickFor, Picker};
 use prompt::{Args, Prompt, PromptKind};
@@ -225,6 +226,11 @@ pub enum AppEvent {
     ContextDeletePlanned {
         name: String,
         result: Result<crate::cluster::kubeconfig_edit::Removal, String>,
+    },
+    /// What rolling a Helm release back would change, or why it can't be.
+    HelmRollbackPlanned {
+        rollback: Box<HelmRollback>,
+        plan: Result<Vec<String>, String>,
     },
     /// The delete is over: what it says (done, or the kubectl error), and
     /// the kubeconfig's contexts now, if it could be read.
@@ -696,6 +702,11 @@ pub enum Effect {
     PlanContextDelete {
         name: String,
     },
+    /// Checks that `helm` can roll the release back, and compares the two
+    /// revisions: [`AppEvent::HelmRollbackPlanned`].
+    PlanHelmRollback(Box<HelmRollback>),
+    /// Runs `helm rollback`, unless the release changed since it was asked.
+    HelmRollback(Box<HelmRollback>),
     /// Reads the kubeconfig's contexts again (it is only read), pairs and
     /// all: [`AppEvent::ContextsRead`].
     ReadContexts,
@@ -1572,6 +1583,7 @@ impl App {
                 }
             }
             AppEvent::ContextDeletePlanned { name, result } => return self.context_delete_planned(name, result),
+            AppEvent::HelmRollbackPlanned { rollback, plan } => self.helm_rollback_planned(*rollback, plan),
             AppEvent::ContextsRead(result) => match result {
                 Ok(contexts) => {
                     self.contexts = contexts;
@@ -3456,6 +3468,12 @@ impl App {
             Pending::Trigger { target, jobs_kind } => {
                 vec![Effect::Trigger { target: Box::new(target), jobs_kind: Box::new(jobs_kind) }]
             }
+            // The client that refuses changes read-only isn't what does this.
+            Pending::HelmRollback(_) if self.readonly => {
+                self.flash_warn("read-only mode: changes are disabled");
+                Vec::new()
+            }
+            Pending::HelmRollback(rollback) => vec![Effect::HelmRollback(rollback)],
             Pending::Rollback { target, current, revision, template } => {
                 vec![Effect::Rollback { target: Box::new(target), current, revision, template }]
             }
@@ -4634,15 +4652,16 @@ impl App {
     }
 
     /// A key in a release's history: `m`, `n`, `v` show the revision's
-    /// manifest, notes and values, `D` what changed; `c` copies the
-    /// revision (for `helm rollback`); a key about an object says a
-    /// revision isn't one.
+    /// manifest, notes and values, `D` what changed; `ctrl-l` rolls the
+    /// release back to it; `c` copies the revision; a key about an object
+    /// says a revision isn't one.
     fn release_revision_key(&mut self, action: Action) -> Option<Vec<Effect>> {
         match action {
             Action::Manifest => Some(self.open_helm_doc(HelmDoc::Manifest)),
             Action::Notes => Some(self.open_helm_doc(HelmDoc::Notes)),
             Action::Values => Some(self.open_helm_doc(HelmDoc::Values)),
             Action::Drift => Some(self.open_helm_doc(HelmDoc::Compare)),
+            Action::Rollback => Some(self.plan_helm_rollback()),
             Action::History => Some(Vec::new()),
             a if object_key(a) => {
                 self.flash_info("a revision isn't an object: m, n, v and D show it, c copies its number");

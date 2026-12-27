@@ -31,7 +31,7 @@ clean-room rewrite: no k9s code, config formats or visuals are copied.
 | 16 | Pod tools: PVC browser (attach, wide and IMAGE columns dropped by the user) | done | |
 | 17 | Xray: a workload's object tree | done (v0.41.0) | |
 | 18 | Pulses: a cluster summary dashboard | done | |
-| 19 | Helm inspector: a revision's manifest, notes, values and changes (read-only: no rollback or uninstall) | done | |
+| 19 | Helm inspector: a revision's manifest, notes, values and changes; rollback with `helm` since v0.61.0 (no uninstall) | done | |
 | 20 | Argo CD and Argo Rollouts: tables, managed resources, explain, refresh/sync/terminate | done | |
 | 21 | Plugins, hotkeys, session timeline | not started | |
 | 22 | Parity fixes: missing times, recent restarts, kind-aware keys, events order, current namespace, logs notice, workload STATUS | done | |
@@ -729,7 +729,8 @@ snapshots and a kind run pasted into its PR.
   since v0.43; asks first; leaving the view masks again); `r`
   reads the record again. The record is read (one get, 5 s) when the view opens and kept only
   while it is open; never logged.
-- Not done, by decision: rollback and uninstall (changes; use `helm`).
+- Not done, by decision: uninstall (use `helm`). Rollback was left out too, and added in v0.61.0: `ctrl-l` runs
+  `helm rollback`.
 
 ### M20: Argo CD and Argo Rollouts
 - Done. Recognised per kind, when `applications.argoproj.io` / `rollouts.argoproj.io` is served;

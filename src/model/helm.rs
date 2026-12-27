@@ -25,8 +25,8 @@ use crate::model::row::{Health, Row, RowRef};
 mod detail;
 
 pub use detail::{
-    ReleaseDetail, compare_doc, compare_title, decode_detail, manifest_doc, manifest_title, no_previous, notes_doc,
-    notes_title, values_doc, values_title,
+    ReleaseDetail, change_summary, compare_doc, compare_title, decode_detail, manifest_doc, manifest_title,
+    no_previous, notes_doc, notes_title, values_doc, values_title,
 };
 
 /// Where a revision's record is: a Secret (Helm's default) or a ConfigMap,
