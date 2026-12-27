@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.53.0 — Describe and the command popup match the design
+- Describe is laid out as in the design: the overview and conditions, a card per container (red-framed when it fails) and the events, newest first, with a pod's status and restarts at the top right. It has two columns on a wide terminal, one on a narrow one, for every kind. Long text wraps within its column; `w` cuts it instead.
+- In describe, `l` (pods), `y` and `X` open the object's logs, YAML and explain, and `s` a shell (pods).
+- Describe names the Secret or ConfigMap a container's variable comes from (`STRIPE_KEY=<secret stripe/api-key>`). Values written in the pod itself are still never shown.
+- The `:` popup lists each match in columns: name, short name, kind, API version, and how many there are when its table is loaded. The match `enter` would open is highlighted, so `↓` now goes to the one after it.
+- The sidebar labels the context, cluster and version, and keeps the resource highlighted in its describe, YAML and logs.
+
 ## v0.52.0 — k9s-rs is now kpilot, with a new look
 - k9s-rs is renamed kpilot: the binary, the crate, the repository (`charalamposlamprou/kpilot`; GitHub redirects the old address), the Homebrew formula and the release assets (`kpilot-<target>.tar.xz`, `kpilot-installer.sh`). The keys and the views work as before.
 - A new look, "Modern Terminal": a darker default palette, a top bar with a ` kpilot ` chip, the context and `ns <namespace>`, and a rounded accent border around the main panel with its position on the right (`2 of 12 · 1 failing`). Table headers get a rule under them, STATUS starts with a glyph (`●` ok, `◐` warning, `✗` failing, `✓` done), and the cursor row has a `▍` bar. The key bar shows each key as a chip.
