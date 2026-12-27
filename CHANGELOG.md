@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.59.0 — The key grid shows the keys that work
+- `x` in a Secret's describe shows its values, after asking; `x` again hides them. Before, only the YAML could.
+- `e edit` and `^d delete` always show at 120 columns. On Deployments, Applications, nodes and others, the version number took their place.
+- `s scale` and `r restart` are no longer offered on ControllerRevisions, where they did nothing.
+- `R hard refresh` shows at the bottom for Argo CD Applications, on very wide terminals. `?` lists it at any width.
+
 ## v0.58.1 — Open resources only another API version has
 - Resources that exist only in another version of their API group than the one the cluster prefers can be opened, such as Prometheus's `scrapeconfigs`, `alertmanagerconfigs` and `prometheusagents` (`v1alpha1`). They said `unknown resource`, and `enter` on their CRD said they weren't served.
 
