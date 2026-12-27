@@ -56,6 +56,10 @@ Inspired by [k9s](https://github.com/derailed/k9s). This is an independent rewri
 
 ![Xray: a Rollout with its stable and canary ReplicaSets, Services and pods](docs/images/xray.png)
 
+**Logs** (`l`): JSON lines in columns (`J`), with short timestamps (`t`).
+
+![Logs of a pod, its JSON lines pretty-printed: time, level, message, details](docs/images/logs.png)
+
 **Describe** (`d`): a card per container, the failing one framed in red, with the conditions and
 the events.
 
@@ -143,11 +147,12 @@ kpilot                        # current kubeconfig context
 kpilot --context kind-dev -n shop
 kpilot --readonly             # no action can change the cluster
 kpilot deploy -A              # open deployments, in all namespaces
+kpilot pulses -A              # the cluster's health, on one screen
 kpilot ctx                    # pick a context first
 kpilot completion zsh > ~/.zfunc/_kpilot
 ```
 
-`[RESOURCE]` is any name or alias `:` accepts, a CRD's short name included
+`[RESOURCE]` is `pulses`, or any name or alias `:` accepts, a CRD's short name included
 (it waits for discovery to find those).
 
 With no usable current context (none set, or it isn't in the kubeconfig), or
