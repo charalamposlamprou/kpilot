@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.54.1 — kpilot pulses opens Pulses
+- `kpilot pulses` opens the cluster's health screen directly (`-A` for all namespaces), and `default_view = "pulses"` in the config file starts there every time. `esc` goes to the pods.
+
 ## v0.54.0 — Logs and pulses match the design
 - Logs show the selected container's tab in the accent colour, and what `window`, `wrap` and `timestamps` are set to, at the right of the tabs (in the title for one container or on a narrow terminal).
 - Log timestamps are short: `08:21:44.102` (UTC), with the date in front unless it is today's.
