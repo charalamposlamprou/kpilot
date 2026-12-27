@@ -102,7 +102,7 @@ at `kpilot`.
   `mkdir -p ~/.config/kpilot && cp ~/.config/k9s-rs/config.toml ~/.config/kpilot/` does it. Copy
   rather than move it: the project now called k9s-rs reads the old path too.
 - **State:** `state.toml` and `update.toml` live in `$XDG_STATE_HOME/kpilot/`
-  (`~/.local/state/kpilot/`); your old ones are moved there once, on first start. The log is
+  (`~/.local/state/kpilot/`); your old ones are copied there once, on first start. The log is
   `kpilot/kpilot.log`.
 - **Environment:** `KPILOT_LOG` and `KPILOT_NO_UPDATE_CHECK`. The old `K9SRS_LOG` and
   `K9SRS_NO_UPDATE_CHECK` are still honoured when the new ones are unset.

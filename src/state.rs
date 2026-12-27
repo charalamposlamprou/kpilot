@@ -41,7 +41,7 @@ pub struct State {
 
 /// `$XDG_STATE_HOME/kpilot/state.toml`, falling back to `~/.local/state`,
 /// like the log; `None` when neither variable is set (nothing is
-/// remembered then). A `state.toml` left by k9s-rs is not moved here: see
+/// remembered then). A `state.toml` of k9s-rs is not copied here: see
 /// [`migrate_state_file`].
 pub fn state_path() -> Option<PathBuf> {
     let base = crate::config::base_dir(std::env::var_os("XDG_STATE_HOME"), std::env::var_os("HOME"), ".local/state")?;
@@ -54,34 +54,43 @@ pub(crate) fn legacy_path(new: &Path) -> Option<PathBuf> {
     Some(new.parent()?.parent()?.join("k9s-rs").join(new.file_name()?))
 }
 
-/// The path to use for the state file `new`: moves k9s-rs's copy there
+/// The path to use for the state file `new`: copies k9s-rs's file there
 /// when `new` is absent and the old one exists (once: afterwards `new`
-/// exists). If the move fails (a read-only directory, say) the old file
-/// is still the one to use, so the state isn't lost; any other case gives
-/// `new`.
+/// exists). The old one stays, as the separate app now called k9s-rs may be
+/// using it. If the copy fails (a read-only directory, say) the old file
+/// is the one to use, so the state isn't lost; any other case gives `new`.
 pub fn migrate_state_file(old: &Path, new: &Path) -> std::io::Result<PathBuf> {
     if new.exists() || !old.exists() {
         return Ok(new.to_path_buf());
     }
-    let moved = new.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::rename(old, new));
-    match moved {
+    // Through a temporary file, so `new` is never there half-written.
+    let tmp = with_suffix(new, &format!(".{}.tmp", std::process::id()));
+    let copied = new
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::copy(old, &tmp))
+        .and_then(|_| std::fs::rename(&tmp, new));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    match copied {
         Ok(()) => Ok(new.to_path_buf()),
-        // Another process moved it first: its copy is the one.
+        // Another process copied it first: its copy is the one.
         Err(_) if new.exists() => Ok(new.to_path_buf()),
         Err(e) => {
-            tracing::warn!(old = %old.display(), new = %new.display(), "moving the state file: {e}");
+            tracing::warn!(old = %old.display(), new = %new.display(), "copying the state file: {e}");
             Ok(old.to_path_buf())
         }
     }
 }
 
-/// [`state_path`], with k9s-rs's `state.toml` moved to it first.
+/// [`state_path`], with k9s-rs's `state.toml` copied to it first.
 pub fn migrated_state_path() -> Option<PathBuf> {
     let new = state_path()?;
     Some(migrate_beside(&new))
 }
 
-/// `new`, or k9s-rs's copy of that file if it couldn't be moved.
+/// `new`, or k9s-rs's own file if it couldn't be copied.
 pub(crate) fn migrate_beside(new: &Path) -> PathBuf {
     match legacy_path(new) {
         Some(old) => migrate_state_file(&old, new).unwrap_or_else(|_| new.to_path_buf()),
@@ -473,14 +482,18 @@ mod tests {
     }
 
     #[test]
-    fn migrating_moves_an_old_only_file_once() {
+    fn migrating_copies_an_old_only_file_once() {
         let d = dir("migrate-old");
         let (old, new) = (d.join("k9s-rs").join("state.toml"), d.join("kpilot").join("state.toml"));
         put(&old, "x = 1\n");
         assert_eq!(migrate_state_file(&old, &new).unwrap(), new);
         assert_eq!(std::fs::read_to_string(&new).unwrap(), "x = 1\n");
-        assert!(!old.exists());
-        // A second call changes nothing.
+        // The separate k9s-rs app may be using the old one.
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "x = 1\n");
+        let left: Vec<_> = std::fs::read_dir(new.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["state.toml"], "no temporary file is left");
+        // A second call changes nothing, whatever the old one says by then.
+        put(&old, "x = 2\n");
         assert_eq!(migrate_state_file(&old, &new).unwrap(), new);
         assert_eq!(std::fs::read_to_string(&new).unwrap(), "x = 1\n");
         let _ = std::fs::remove_dir_all(d);
@@ -538,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn a_state_file_already_moved_by_another_process_is_the_new_one() {
+    fn a_state_file_already_copied_by_another_process_is_the_new_one() {
         let dir = std::env::temp_dir().join(format!("kpilot-migrate-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (old, new) = (dir.join("old.toml"), dir.join("new.toml"));
