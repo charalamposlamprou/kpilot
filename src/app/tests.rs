@@ -2977,7 +2977,11 @@ fn settings(f: impl FnOnce(&mut Settings)) -> Settings {
 }
 
 fn remembered(favorites: &[&str], namespace: Option<&str>) -> Remembered {
-    Remembered { favorites: favorites.iter().map(|s| s.to_string()).collect(), namespace: namespace.map(Into::into) }
+    Remembered {
+        favorites: favorites.iter().map(|s| s.to_string()).collect(),
+        namespace: namespace.map(Into::into),
+        ..Default::default()
+    }
 }
 
 fn switched(context: &str, settings: Settings, remembered: Remembered) -> AppEvent {
@@ -3083,7 +3087,7 @@ fn saves(effects: &[Effect]) -> Vec<(String, Vec<String>, String)> {
     effects
         .iter()
         .filter_map(|e| match e {
-            Effect::SaveNamespaces { context, favorites, namespace } => {
+            Effect::SaveNamespaces { context, favorites, namespace, .. } => {
                 Some((context.clone(), favorites.clone(), namespace.clone()))
             }
             _ => None,
@@ -3115,6 +3119,54 @@ fn a_namespace_change_is_saved() {
     let mut picker = App::picker(FakeCluster::new().contexts_list(), false, None, Default::default());
     picker.start();
     assert!(saves(&type_str(&mut picker, "j")).is_empty());
+}
+
+const NINE: [&str; 9] = ["n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9"];
+
+#[test]
+fn a_tenth_namespace_takes_the_key_used_longest_ago() {
+    let mut app =
+        App::connected(FakeCluster::info(), Settings::default(), remembered(&NINE, Some("n1")), StartView::default());
+    app.start();
+    for k in ["1", "3", "2", "9", "8", "7", "6", "5", "4"] {
+        type_str(&mut app, k);
+    }
+    // n1 was used first, but again since: n3 is the oldest.
+    type_str(&mut app, "1:pods new\n");
+    assert_eq!(app.favorites, ["n1", "n2", "new", "n4", "n5", "n6", "n7", "n8", "n9"]);
+    // One that has a key already moves nothing.
+    type_str(&mut app, ":pods n7\n");
+    assert_eq!(app.favorites, ["n1", "n2", "new", "n4", "n5", "n6", "n7", "n8", "n9"]);
+}
+
+#[test]
+fn which_namespace_was_used_longest_ago_outlives_a_restart() {
+    let start = |r| App::connected(FakeCluster::info(), Settings::default(), r, StartView::default());
+    let mut app = start(remembered(&NINE, Some("n1")));
+    app.start();
+    let mut effects = Vec::new();
+    for k in ["1", "2", "4", "5", "6", "7", "8", "9", "3"] {
+        effects.extend(type_str(&mut app, k));
+    }
+    let last = effects.into_iter().rev().find_map(|e| match e {
+        Effect::SaveNamespaces { favorites, namespace, recent, .. } => {
+            Some(Remembered { favorites, namespace: Some(namespace), recent })
+        }
+        _ => None,
+    });
+    let mut app = start(last.unwrap());
+    app.start();
+    type_str(&mut app, "1:pods new\n");
+    assert_eq!(app.favorites, ["n1", "new", "n3", "n4", "n5", "n6", "n7", "n8", "n9"]);
+}
+
+#[test]
+fn completion_offers_the_namespace_used_last_first() {
+    let mut app =
+        App::connected(FakeCluster::info(), Settings::default(), remembered(&NINE, Some("n9")), StartView::default());
+    app.start();
+    type_str(&mut app, "2");
+    assert_eq!(app.prompt_args().favorites[..3], ["n2", "n9", "n8"]);
 }
 
 #[test]

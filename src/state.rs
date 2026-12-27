@@ -22,6 +22,10 @@ pub struct Remembered {
     /// The last namespace used (never "all").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
+    /// The favorites used, the last one first: a new namespace takes the
+    /// key of the one used longest ago.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -277,9 +281,16 @@ mod tests {
         let mut s = State::default();
         s.contexts.insert(
             "kind-x".into(),
-            Remembered { favorites: vec!["shop".into(), "default".into()], namespace: Some("shop".into()) },
+            Remembered {
+                favorites: vec!["shop".into(), "default".into()],
+                namespace: Some("shop".into()),
+                ..Default::default()
+            },
         );
-        s.contexts.insert("prod".into(), Remembered { favorites: vec!["payments".into()], namespace: None });
+        s.contexts.insert(
+            "prod".into(),
+            Remembered { favorites: vec!["payments".into()], namespace: None, ..Default::default() },
+        );
         s
     }
 
@@ -298,7 +309,8 @@ mod tests {
         // Saving again replaces that context's entry, and leaves no temp or
         // lock file behind.
         let mut s = sample();
-        let prod = Remembered { favorites: vec!["ledger".into()], namespace: Some("ledger".into()) };
+        let prod =
+            Remembered { favorites: vec!["ledger".into()], namespace: Some("ledger".into()), ..Default::default() };
         s.contexts.insert("prod".into(), prod.clone());
         save_state(&path, "prod", &prod).unwrap();
         assert_eq!(load_state(&path), s);
@@ -339,8 +351,8 @@ mod tests {
         // Both copies load the same (empty) file, then each saves its own
         // context: the second save doesn't drop the first one's entry.
         let (mut one, mut two) = (load_state(&path), load_state(&path));
-        let dev = Remembered { favorites: vec!["shop".into()], namespace: Some("shop".into()) };
-        let prod = Remembered { favorites: vec!["payments".into()], namespace: None };
+        let dev = Remembered { favorites: vec!["shop".into()], namespace: Some("shop".into()), ..Default::default() };
+        let prod = Remembered { favorites: vec!["payments".into()], namespace: None, ..Default::default() };
         one.contexts.insert("kind-dev".into(), dev.clone());
         two.contexts.insert("prod".into(), prod.clone());
         save_state(&path, "kind-dev", &one.contexts["kind-dev"]).unwrap();
@@ -362,7 +374,7 @@ mod tests {
         let f = std::fs::File::create(&lock).unwrap();
         f.set_modified(std::time::SystemTime::now() - Duration::from_secs(60)).unwrap();
         drop(f);
-        let entry = Remembered { favorites: vec!["shop".into()], namespace: None };
+        let entry = Remembered { favorites: vec!["shop".into()], namespace: None, ..Default::default() };
         save_state(&path, "kind-dev", &entry).unwrap();
         assert_eq!(load_state(&path).contexts["kind-dev"], entry);
         assert!(!lock.exists(), "our lock is removed");
@@ -378,7 +390,7 @@ mod tests {
         let f = std::fs::File::create(&lock).unwrap();
         f.set_modified(std::time::SystemTime::now() + Duration::from_secs(3600)).unwrap();
         drop(f);
-        let entry = Remembered { favorites: vec!["shop".into()], namespace: None };
+        let entry = Remembered { favorites: vec!["shop".into()], namespace: None, ..Default::default() };
         let times = LockTimes { wait: Duration::from_millis(100), ..LockTimes::default() };
         save_state_with(&path, "kind-dev", &entry, times).unwrap();
         assert_eq!(load_state(&path).contexts["kind-dev"], entry);
@@ -393,7 +405,7 @@ mod tests {
         let lock = lock_path(&path);
         // Another copy is saving right now.
         std::fs::File::create(&lock).unwrap();
-        let entry = Remembered { favorites: vec!["shop".into()], namespace: None };
+        let entry = Remembered { favorites: vec!["shop".into()], namespace: None, ..Default::default() };
         let times = LockTimes { wait: Duration::from_millis(100), ..LockTimes::default() };
         let err = save_state_with(&path, "kind-dev", &entry, times).unwrap_err();
         assert!(err.contains("locked"), "{err}");
@@ -408,7 +420,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let path = d.join("state.toml");
         std::fs::write(&path, "contexts = 3\n[[[").unwrap();
-        let entry = Remembered { favorites: vec!["shop".into()], namespace: None };
+        let entry = Remembered { favorites: vec!["shop".into()], namespace: None, ..Default::default() };
         save_state(&path, "kind-dev", &entry).unwrap();
         assert_eq!(load_state(&path).contexts["kind-dev"], entry);
         assert_eq!(std::fs::read_to_string(backup_path(&path)).unwrap(), "contexts = 3\n[[[");
@@ -422,7 +434,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let path = d.join("state.toml");
         std::fs::write(&path, [0xff, 0xfe, 0x00, 0x80]).unwrap();
-        let entry = Remembered { favorites: vec!["shop".into()], namespace: None };
+        let entry = Remembered { favorites: vec!["shop".into()], namespace: None, ..Default::default() };
         save_state(&path, "kind-dev", &entry).unwrap();
         assert_eq!(load_state(&path).contexts["kind-dev"], entry);
         assert_eq!(std::fs::read(backup_path(&path)).unwrap(), [0xff, 0xfe, 0x00, 0x80]);
@@ -435,7 +447,7 @@ mod tests {
         std::fs::create_dir_all(backup_path(&d.join("state.toml"))).unwrap();
         let path = d.join("state.toml");
         std::fs::write(&path, "contexts = 3\n[[[").unwrap();
-        let entry = Remembered { favorites: vec!["shop".into()], namespace: None };
+        let entry = Remembered { favorites: vec!["shop".into()], namespace: None, ..Default::default() };
         save_state(&path, "kind-dev", &entry).unwrap();
         assert_eq!(load_state(&path).contexts["kind-dev"], entry);
         assert!(backup_path(&path).is_dir());
