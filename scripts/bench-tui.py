@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Head-to-head benchmark of three Kubernetes TUIs: kpilot, k9s and sofka.
+"""Head-to-head benchmark of four Kubernetes TUIs: kpilot, k9s-rs, k9s and sofka.
+
+k9s-rs is the project at charalamposlamprou/k9s-rs. The reports up to 2026-12-16
+use that name for kpilot, which was called k9s-rs then.
 
     uv run --with pyte --with psutil scripts/bench-tui.py [options]
 
@@ -10,7 +13,7 @@ Terminal and environment
     Every launch gets its own pty, 180 columns x 50 rows, TERM=xterm-256color,
     and a scrubbed environment: only PATH, HOME, KUBECONFIG, TERM and the locale (LANG, LC_ALL, LC_CTYPE) survive;
     every K9S_*, SOFKA_* and K9SRS_* and KPILOT_* variable is dropped; KPILOT_NO_UPDATE_CHECK=1
-    is set; XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME and XDG_CACHE_HOME
+    and K9SRS_NO_UPDATE_CHECK=1 are set; XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME and XDG_CACHE_HOME
     point at fresh, empty temp dirs, deleted after the launch.
 
     k9s isolation: on macOS k9s defaults to ~/Library/Application Support/k9s,
@@ -25,6 +28,7 @@ Terminal and environment
 
 Commands (same kubeconfig, explicit --context, read-only, all namespaces, pods)
     kpilot --context CTX --readonly -A pods
+    k9s-rs --context CTX --readonly -A pods
     k9s    --context CTX --readonly -A -c pods --splashless --logoless
     sofka  --context CTX --readonly -A pods
 
@@ -49,17 +53,17 @@ Scenarios per trial, timed with perf_counter, screen polled every 5 ms:
 
 Title count parsing (case-insensitive, commas allowed in numbers):
     k9s     Pods(all)[N] or Pods(all)[shown/total]
-    kpilot  pods(all)[N] or pods(all)[n/N]
+    kpilot  pods(all)[N] or pods(all)[n/N] (k9s-rs the same)
     sofka   pods [N or pods [n/N (anything between the name and the bracket
             that is not a bracket or newline, up to 40 chars)
   For readiness the total is used; for filter apply/clear the shown count.
 
-Trials alternate tool order: A,B,C then C,B,A, ... A timed-out scenario
+Trials alternate tool order: A,B,C,D then D,C,B,A, ... A timed-out scenario
 records None. Command timings (--version / --help; k9s: `version --short`,
 `--help`) use 1 warm-up and 100 measured runs, alternating order, output to
 /dev/null.
 
-Output: JSON in docs/benchmarks/<date>-kpilot-vs-k9s-vs-sofka.json (raw
+Output: JSON in docs/benchmarks/<date>-<tools joined by -vs->.json (raw
 trials, summary, versions, machine, kind/kubectl versions, pod count,
 threshold, commands, environment rules; no pod names or screen contents) and a
 Markdown summary table on stdout.
@@ -101,7 +105,7 @@ ENV_RULES = {
     "keep": list(KEEP_ENV),
     "drop_prefixes": list(DROP_PREFIXES),
     "everything_else": "dropped",
-    "set": {"TERM": "xterm-256color", "KPILOT_NO_UPDATE_CHECK": "1",
+    "set": {"TERM": "xterm-256color", "KPILOT_NO_UPDATE_CHECK": "1", "K9SRS_NO_UPDATE_CHECK": "1",
             "KUBECONFIG": "<absolute path of --kubeconfig>"},
     "fresh_empty_temp_dir_per_launch": ["XDG_CONFIG_HOME", "XDG_DATA_HOME",
                                         "XDG_STATE_HOME", "XDG_CACHE_HOME"],
@@ -136,6 +140,11 @@ TOOLS = {
         "version": lambda b: [b, "--version"],
         "help": lambda b: [b, "--help"],
     },
+    "k9s-rs": {
+        "argv": lambda b, ctx: [b, "--context", ctx, "--readonly", "-A", "pods"],
+        "version": lambda b: [b, "--version"],
+        "help": lambda b: [b, "--help"],
+    },
     "k9s": {
         "argv": lambda b, ctx: [b, "--context", ctx, "--readonly", "-A", "-c", "pods", "--splashless", "--logoless"],
         "version": lambda b: [b, "version", "--short"],
@@ -147,7 +156,7 @@ TOOLS = {
         "help": lambda b: [b, "--help"],
     },
 }
-ORDER = ["kpilot", "k9s", "sofka"]
+ORDER = ["kpilot", "k9s-rs", "k9s", "sofka"]
 SCENARIOS = ["startup", "rss", "idle_cpu", "filter_apply", "filter_clear", "open_statefulsets"]
 UNITS = {"startup": "ms", "rss": "MiB", "idle_cpu": "%", "filter_apply": "ms",
          "filter_clear": "ms", "open_statefulsets": "ms", "version": "ms", "help": "ms"}
@@ -162,7 +171,7 @@ class Env:
         env = {k: v for k, v in env.items() if not k.startswith(DROP_PREFIXES)}
         env["TERM"] = "xterm-256color"
         env["KUBECONFIG"] = kubeconfig
-        env["KPILOT_NO_UPDATE_CHECK"] = "1"
+        env["KPILOT_NO_UPDATE_CHECK"] = env["K9SRS_NO_UPDATE_CHECK"] = "1"
         for name in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
             d = os.path.join(self.root, name.lower())
             os.mkdir(d)
@@ -471,7 +480,7 @@ def markdown(summary, tools, meta):
     names = {"startup": "Startup to ready", "rss": "RSS after ready", "idle_cpu": "Idle CPU (10 s)",
              "filter_apply": "Filter apply", "filter_clear": "Filter clear",
              "open_statefulsets": "Open statefulsets", "version": "`--version`", "help": "`--help`"}
-    lines = [f"## kpilot vs k9s vs sofka ({meta['date']})", "",
+    lines = [f"## {' vs '.join(tools)} ({meta['date']})", "",
              f"{meta['pods']} pods, ready threshold {meta['threshold']}, {meta['trials']} trial(s); "
              "median (p95), lower is better.", "",
              "| Metric | " + " | ".join(tools) + " |",
@@ -504,6 +513,7 @@ def main():
     ap.add_argument("--check", action="store_true",
                     help="print each tool's screen at readiness, filtered and on statefulsets; then exit")
     ap.add_argument("--kpilot-bin", default=shutil.which("kpilot") or "kpilot")
+    ap.add_argument("--k9s-rs-bin", default=shutil.which("k9s-rs") or "k9s-rs")
     ap.add_argument("--k9s-bin", default=shutil.which("k9s") or "k9s")
     ap.add_argument("--sofka-bin", default=shutil.which("sofka") or "sofka")
     ap.add_argument("--threshold", type=int, help="ready pod count (default: 95%% of kubectl's count)")
@@ -513,14 +523,14 @@ def main():
                     help="statefulsets count to wait for (default: min(5, StatefulSets in the cluster))")
     ap.add_argument("--sts-need-name", choices=["auto", "yes", "no"], default="auto",
                     help="also require bench-sts on screen (auto: when the cluster has < 5 StatefulSets)")
-    ap.add_argument("--out", help="JSON path (default docs/benchmarks/<date>-kpilot-vs-k9s-vs-sofka.json)")
+    ap.add_argument("--out", help="JSON path (default docs/benchmarks/<date>-<tools joined by -vs->.json)")
     a = ap.parse_args()
 
     tools = [t.strip() for t in a.only.split(",") if t.strip()]
     for t in tools:
         if t not in TOOLS:
             ap.error(f"unknown tool {t}")
-    bins = {"kpilot": a.kpilot_bin, "k9s": a.k9s_bin, "sofka": a.sofka_bin}
+    bins = {"kpilot": a.kpilot_bin, "k9s-rs": a.k9s_rs_bin, "k9s": a.k9s_bin, "sofka": a.sofka_bin}
     kc = a.kubeconfig
     if not os.path.isabs(kc) and not os.path.exists(kc):
         kc = os.path.join(REPO, kc)
@@ -611,7 +621,7 @@ def main():
         "kubectl_version": capture(["kubectl", "--kubeconfig", a.kubeconfig_abs, "--context", a.context,
                                     "version"]),
     }
-    out = a.out or os.path.join(REPO, "docs", "benchmarks", f"{date}-kpilot-vs-k9s-vs-sofka.json")
+    out = a.out or os.path.join(REPO, "docs", "benchmarks", f"{date}-{'-vs-'.join(tools)}.json")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w") as f:
         json.dump({"meta": meta, "summary": summary, "trials": trials,

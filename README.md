@@ -42,7 +42,7 @@ Inspired by [k9s](https://github.com/derailed/k9s). This is an independent rewri
   values and Secret data masked until you ask
 - Snappy with thousands of pods: in a head-to-head with k9s and sofka it starts fastest,
   uses the least memory and filters fastest, and ties sofka on idle CPU
-  ([benchmarks](docs/benchmarks/2026-12-11b-k9s-rs-vs-k9s-vs-sofka.md))
+  ([benchmarks](docs/benchmarks/2026-12-27-kpilot-vs-k9s-rs-vs-k9s-vs-sofka.md))
 - Safe by default: every destructive action asks first, `--readonly` disables them all,
   and Secrets are never shown decoded unless you ask
 
@@ -970,7 +970,7 @@ uv run --with pyte scripts/tui_drive.py -s 'wait:k8s v1' -s screen -s 'keys:q' -
 ```
 
 The plan and milestone status are in [docs/PLAN.md](docs/PLAN.md). The head-to-head
-benchmark against k9s and sofka is `scripts/bench-tui.py`; results are in
+benchmark against k9s-rs, k9s and sofka is `scripts/bench-tui.py`; results are in
 [docs/benchmarks](docs/benchmarks).
 
 ## Releasing
