@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.61.2 — Keys and a start namespace also when every saved one is gone
+- When none of the namespaces remembered for a context exist any more, the number keys go to the kubeconfig's namespace, `default` and `kube-system`, and the next start is in one of them.
+
 ## v0.61.1 — Only namespaces the cluster has get a number key
 - The namespaces on the keys `1`-`9` (and in the sidebar) are ones the cluster has. A name typed wrong no longer takes a key, and those saved earlier or deleted since go away by themselves.
 - kpilot no longer starts in a namespace that doesn't exist: the next start is in the last one used that does.
