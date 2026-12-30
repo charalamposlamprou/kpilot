@@ -553,8 +553,17 @@ struct NamespaceCache {
     fetched: Option<Instant>,
     /// A list is on its way.
     loading: bool,
+    /// A namespace it lacks was opened, perhaps a new one: list again.
+    ask_again: bool,
     /// A failure was logged already.
     warned: bool,
+}
+
+fn unknown_namespace(listed: &[String], ns: &str) -> String {
+    match prompt::closest(listed, ns) {
+        Some(near) => format!("{ns:?} isn't a known namespace — did you mean {near}?"),
+        None => format!("{ns:?} isn't a known namespace"),
+    }
 }
 
 /// How long a list of namespaces serves completion before `:` asks again.
@@ -1287,7 +1296,8 @@ impl App {
 
     /// Asks for the favorites and last namespace to be saved if they changed.
     fn save_namespaces(&mut self) -> Option<Effect> {
-        if let Some(ns) = &self.namespace {
+        // One without a key isn't in the cluster: not a place to start in.
+        if let Some(ns) = self.namespace.as_ref().filter(|ns| self.favorites.contains(ns)) {
             self.last_namespace.clone_from(ns);
             if self.recent_ns.first() != Some(ns) {
                 self.recent_ns.retain(|r| r != ns && self.favorites.contains(r));
@@ -1346,9 +1356,14 @@ impl App {
     }
 
     /// Gives `ns` a key: a free one, else that of the namespace used longest
-    /// ago, so the other keys keep theirs.
+    /// ago, so the other keys keep theirs. One the cluster doesn't list (a
+    /// typo, say) gets none, unless listing again finds it.
     fn remember_namespace(&mut self, ns: &str) {
         if self.favorites.iter().any(|f| f == ns) {
+            return;
+        }
+        if self.namespace_cache.listed.as_ref().is_some_and(|all| !all.iter().any(|n| n == ns)) {
+            self.namespace_cache.ask_again = true;
             return;
         }
         if self.favorites.len() < MAX_FAVORITES {
@@ -1359,6 +1374,29 @@ impl App {
         let oldest = (0..self.favorites.len()).rev().max_by_key(|&i| self.ns_age(&self.favorites[i]));
         if let Some(i) = oldest {
             self.favorites[i] = ns.to_owned();
+        }
+    }
+
+    /// Matches the keys with the namespaces the cluster has: those that are
+    /// gone lose theirs, and the current one gets one if it is there.
+    fn check_favorites(&mut self) {
+        // Every cluster has some: an empty list says nothing.
+        let Some(listed) = self.namespace_cache.listed.clone().filter(|l| !l.is_empty()) else { return };
+        let current = self.namespace.clone();
+        let had_key = current.as_ref().is_some_and(|ns| self.favorites.contains(ns));
+        self.favorites.retain(|f| listed.contains(f));
+        self.recent_ns.retain(|r| listed.contains(r));
+        if let Some(ns) = current {
+            if listed.contains(&ns) {
+                self.remember_namespace(&ns);
+            } else if had_key {
+                self.flash_warn(unknown_namespace(&listed, &ns));
+            }
+        }
+        if !listed.contains(&self.last_namespace)
+            && let Some(ns) = self.recent_ns.first().or(self.favorites.first())
+        {
+            self.last_namespace.clone_from(ns);
         }
     }
 
@@ -1506,6 +1544,9 @@ impl App {
             self.fullscreen = false;
         }
         effects.append(&mut self.queued);
+        if std::mem::take(&mut self.namespace_cache.ask_again) {
+            effects.extend(self.list_namespaces());
+        }
         effects.extend(self.save_namespaces());
         if self.titled_ns != self.namespace {
             self.titled_ns.clone_from(&self.namespace);
@@ -1618,7 +1659,10 @@ impl App {
                 cache.loading = false;
                 cache.fetched = self.clock;
                 match result {
-                    Ok(names) => cache.listed = Some(names),
+                    Ok(names) => {
+                        cache.listed = Some(names);
+                        self.check_favorites();
+                    }
                     // A failed refresh keeps what was listed before.
                     Err(e) => {
                         if !std::mem::replace(&mut cache.warned, true) {
@@ -4133,10 +4177,7 @@ impl App {
                     && let Some(listed) = &self.namespace_cache.listed
                     && !listed.contains(&ns)
                 {
-                    Some(match prompt::closest(listed, &ns) {
-                        Some(near) => format!("{ns:?} isn't a known namespace — did you mean {near}?"),
-                        None => format!("{ns:?} isn't a known namespace"),
-                    })
+                    Some(unknown_namespace(listed, &ns))
                 } else {
                     None
                 };

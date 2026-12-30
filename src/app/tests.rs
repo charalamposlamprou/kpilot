@@ -3184,6 +3184,63 @@ fn a_tenth_namespace_takes_the_key_used_longest_ago() {
 }
 
 #[test]
+fn a_namespace_the_cluster_lacks_gets_no_key_and_isnt_saved() {
+    for line in [":pods xxasx\n", ":helm xxasx\n", ":nodes xxasx\n"] {
+        let r = remembered(&["default", "shop"], Some("shop"));
+        let mut app = App::connected(FakeCluster::info(), Settings::default(), r, StartView::default());
+        app.start();
+        ns_listed(&mut app, &["default", "shop"]);
+        let effects = type_str(&mut app, line);
+        assert_eq!(app.favorites, ["default", "shop"], "{line}");
+        assert!(saves(&effects).is_empty(), "{line}");
+        assert_eq!(app.namespace.as_deref(), Some("xxasx"), "{line}: it still opens");
+    }
+}
+
+/// Made a moment ago, it isn't in the list yet: asked again, it is.
+#[test]
+fn a_new_namespace_gets_its_key_once_it_is_listed() {
+    let r = remembered(&["default"], Some("default"));
+    let mut app = App::connected(FakeCluster::info(), Settings::default(), r, StartView::default());
+    app.start();
+    ns_listed(&mut app, &["default"]);
+    type_str(&mut app, ":pods new");
+    // What `:` asked for came without it.
+    ns_listed(&mut app, &["default"]);
+    let effects = type_raw(&mut app, "\n");
+    assert!(effects.iter().any(|e| matches!(e, Effect::ListNamespaces { .. })), "{effects:?}");
+    let context = app.info.context.clone();
+    let listed = AppEvent::Namespaces { context, result: Ok(vec!["default".into(), "new".into()]) };
+    let effects = app.update(listed);
+    assert_eq!(app.favorites, ["default", "new"]);
+    assert_eq!(saves(&effects), [("kind-dev".into(), vec!["default".into(), "new".into()], "new".into())]);
+}
+
+#[test]
+fn remembered_namespaces_that_are_gone_lose_their_keys() {
+    let r = Remembered {
+        recent: ["xxasx", "app", "shop"].map(String::from).into(),
+        ..remembered(&["scrapeconfigs", "shop", "app", "xxasx", "default"], Some("xxasx"))
+    };
+    let mut app = App::connected(FakeCluster::info(), Settings::default(), r, StartView::default());
+    app.start();
+    let context = app.info.context.clone();
+    // A list that can't be had, or is empty, says nothing about them.
+    for result in [Err("forbidden".into()), Ok(vec![])] {
+        app.update(AppEvent::Namespaces { context: context.clone(), result });
+        assert_eq!(app.favorites.len(), 5);
+    }
+    let result = Ok(["default", "kube-system", "shop"].map(String::from).into());
+    let effects = app.update(AppEvent::Namespaces { context, result });
+    assert_eq!(app.favorites, ["shop", "default"]);
+    // The next start is in the last one there is.
+    assert_eq!(saves(&effects), [("kind-dev".into(), vec!["shop".into(), "default".into()], "shop".into())]);
+    // What is on screen stays, and is explained.
+    assert_eq!(top_table(&app).title(), "pods(xxasx)");
+    assert_eq!(app.flash.as_ref().unwrap().text, "\"xxasx\" isn't a known namespace");
+}
+
+#[test]
 fn which_namespace_was_used_longest_ago_outlives_a_restart() {
     let start = |r| App::connected(FakeCluster::info(), Settings::default(), r, StartView::default());
     let mut app = start(remembered(&NINE, Some("n1")));

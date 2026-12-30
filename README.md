@@ -900,6 +900,8 @@ per context in `$XDG_STATE_HOME/kpilot/state.toml` (`~/.local/state/…`). The
 remembered namespace is used when neither `-n` nor the config names one. With
 neither `HOME` nor `XDG_STATE_HOME` set, nothing is remembered. With all nine keys
 taken, a new namespace gets the key of the one used longest ago; the others keep theirs.
+A namespace the cluster doesn't have (a typo, or one deleted since) gets no key and isn't
+remembered; when you may not list namespaces, whatever you open is.
 Two copies of
 kpilot share the file: each save changes only its context's entry, under
 `state.toml.lock` (a lock older than a few seconds, or dated in the future, is
