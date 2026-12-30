@@ -1380,8 +1380,7 @@ impl App {
     /// Matches the keys with the namespaces the cluster has: those that are
     /// gone lose theirs, and the current one gets one if it is there.
     fn check_favorites(&mut self) {
-        // Every cluster has some: an empty list says nothing.
-        let Some(listed) = self.namespace_cache.listed.clone().filter(|l| !l.is_empty()) else { return };
+        let Some(listed) = self.namespace_cache.listed.clone() else { return };
         let current = self.namespace.clone();
         let had_key = current.as_ref().is_some_and(|ns| self.favorites.contains(ns));
         self.favorites.retain(|f| listed.contains(f));
@@ -1391,6 +1390,14 @@ impl App {
                 self.remember_namespace(&ns);
             } else if had_key {
                 self.flash_warn(unknown_namespace(&listed, &ns));
+            }
+        }
+        // None left: those a context starts with the first time.
+        if self.favorites.is_empty() {
+            for ns in [self.info.namespace.clone(), "default".into(), "kube-system".into()] {
+                if listed.contains(&ns) {
+                    self.remember_namespace(&ns);
+                }
             }
         }
         if !listed.contains(&self.last_namespace)
@@ -1659,6 +1666,8 @@ impl App {
                 cache.loading = false;
                 cache.fetched = self.clock;
                 match result {
+                    // Every cluster has some: an empty list says nothing.
+                    Ok(names) if names.is_empty() => {}
                     Ok(names) => {
                         cache.listed = Some(names);
                         self.check_favorites();

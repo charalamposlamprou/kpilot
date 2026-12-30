@@ -3217,6 +3217,37 @@ fn a_new_namespace_gets_its_key_once_it_is_listed() {
 }
 
 #[test]
+fn when_every_remembered_namespace_is_gone_the_usual_ones_get_keys() {
+    let start = |listed: &[&str]| {
+        let r = remembered(&["shop", "pay"], Some("shop"));
+        let mut app = App::connected(FakeCluster::info(), Settings::default(), r, StartView::default());
+        app.info.namespace = "team".into();
+        app.start();
+        let context = app.info.context.clone();
+        let result = Ok(listed.iter().map(|n| n.to_string()).collect());
+        saves(&app.update(AppEvent::Namespaces { context, result }))
+    };
+    let saved = |keys: &[&str], last: &str| {
+        vec![("kind-dev".to_string(), keys.iter().map(|k| k.to_string()).collect::<Vec<_>>(), last.to_string())]
+    };
+    assert_eq!(start(&["default", "kube-system", "other"]), saved(&["default", "kube-system"], "default"));
+    // The kubeconfig's own comes first.
+    assert_eq!(start(&["default", "kube-system", "team"]), saved(&["team", "default", "kube-system"], "team"));
+}
+
+#[test]
+fn an_empty_namespace_list_refuses_no_key() {
+    let r = remembered(&["default"], Some("default"));
+    let mut app = App::connected(FakeCluster::info(), Settings::default(), r, StartView::default());
+    app.start();
+    ns_listed(&mut app, &[]);
+    let effects = type_str(&mut app, ":pods shop\n");
+    assert_eq!(app.favorites, ["default", "shop"]);
+    assert_eq!(saves(&effects), [("kind-dev".into(), vec!["default".into(), "shop".into()], "shop".into())]);
+    assert!(app.flash.is_none(), "{:?}", app.flash);
+}
+
+#[test]
 fn remembered_namespaces_that_are_gone_lose_their_keys() {
     let r = Remembered {
         recent: ["xxasx", "app", "shop"].map(String::from).into(),
