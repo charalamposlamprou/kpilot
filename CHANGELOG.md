@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.61.1 — Only namespaces the cluster has get a number key
+- The namespaces on the keys `1`-`9` (and in the sidebar) are ones the cluster has. A name typed wrong no longer takes a key, and those saved earlier or deleted since go away by themselves.
+- kpilot no longer starts in a namespace that doesn't exist: the next start is in the last one used that does.
+
 ## v0.61.0 — Roll a Helm release back with ctrl-l
 - `ctrl-l` on an older revision in a Helm release's history rolls the release back to it. It first says how the chart changes, how many values and which objects, then asks. It runs `helm`, which must be installed.
 
